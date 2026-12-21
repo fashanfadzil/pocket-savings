@@ -21,7 +21,8 @@ const PK = 'ps-profiles', DK = id => 'ps-data-' + id;
 const profiles = () => store.get(PK, []);
 const saveProfiles = l => store.set(PK, l);
 
-const ZDEF = { gold: '', nisab: '', self: 9000, spouse: 4000, child: 1000, epf: 11, uruf: '', fitrah: '' };
+// Figures from Zakat MAINPP (zakat.mainpp.gov.my), checked 21 Dec 2026. All editable in Zakat settings.
+const ZDEF = { gold: '', nisab: 33890, nisabYear: 2026, self: 9000, spouse: 3000, child: 1000, epf: 11, uruf: 250, f1: 10, f2: 15, f3: 25 };
 const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
 let S = null, prof = null;
 function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; }
@@ -250,7 +251,7 @@ async function scheduleNotifs() {
 
 /* ---------- zakat ---------- */
 const Z = () => S.set.z;
-const nisab = () => +Z().nisab || (+Z().gold ? 85 * Z().gold : 0);
+const nisab = () => +Z().nisab || 0;
 const ZT = [
   { k: 'income', t: 'Pendapatan', sub: 'Income' },
   { k: 'savings', t: 'Simpanan', sub: 'Savings' },
@@ -262,56 +263,59 @@ const ZT = [
 ];
 const num = (id, label, help) => `<label>${label}<input id="z_${id}" type="number" inputmode="decimal" step="0.01" min="0">${help ? `<span class="small">${help}</span>` : ''}</label>`;
 const ZF = {
-  income: () => `<div class="seg" role="group" aria-label="Method"><button type="button" data-k="ded" aria-pressed="true">With deductions</button><button type="button" data-k="gross" aria-pressed="false">Without deductions</button></div>
-    ${num('monthly', 'Monthly salary &amp; allowances (gross)')}${num('other', 'Other income this year (bonus, side income, rental…)')}
+  income: () => `<div class="seg" role="group" aria-label="I am"><button type="button" data-k="m" aria-pressed="true">Lelaki · Man</button><button type="button" data-k="f" aria-pressed="false">Perempuan · Woman</button></div>
+    <h4>A. Income from all sources</h4>
+    ${num('monthly', 'Monthly income (salary, allowances, side income)', 'MAINPP multiplies this by 12.')}${num('other', 'Bonus or other lump sums this year (optional)')}
     <button type="button" id="zFill">Fill in from income I've logged this year</button>
-    <div id="zDed"><h4>Deductions</h4><div class="split">${num('spouses', 'Wives / husband (count)')}${num('kids', 'Children (count)')}</div>
-    ${num('parents', 'Money given to parents this year')}
-    <label class="chk"><input type="checkbox" id="z_epfAuto" checked> Deduct my EPF contribution (${esc(Z().epf || 0)}% of salary)</label>
-    ${num('extra', 'Other deductions allowed by your zakat office (optional)')}</div>`,
+    <h4>B. Allowed deductions (per year)</h4>
+    <div id="zFam" class="split">${num('spouses', 'Wives (count) · RM ' + esc(Z().spouse) + ' each')}${num('kids', 'Children (count) · RM ' + esc(Z().child) + ' each')}</div>
+    ${num('parents', 'Money given to parents per month')}
+    ${num('epfPct', 'EPF (KWSP) contribution %')}
+    ${num('th', 'Tabung Haji savings per month')}
+    <div class="split">${num('moccis', 'Moccis shares bought this year')}${num('bank', 'Bank Persatuan shares this year')}</div>`,
   savings: () => `${num('bal', 'Lowest total balance during the year (all savings accounts, Tabung Haji, ASB…)', 'Use the lowest balance held for a full year (haul).')}<button type="button" id="zFillS">Use total saved in my plans</button>`,
   gold: () => `${num('kept', 'Gold kept / stored (grams)')}${num('worn', 'Gold jewellery you wear (grams)')}`,
   epf: () => num('wd', 'Amount withdrawn from EPF this year'),
-  shares: () => `${num('val', 'Market value of shares / unit trusts held for a year')}${num('div', 'Dividends received')}`,
-  business: () => `${num('assets', 'Current assets (cash, stock, receivables)')}${num('liab', 'Current liabilities (short-term debts)')}`,
-  fitrah: () => num('people', 'Number of people (you and your dependants)')
+  shares: () => num('val', 'Total value of shares (units × market price at year end): ASNB, Bursa shares, etc.', 'Leave out shares whose company already pays zakat for you.'),
+  business: () => `${num('assets', 'A. Current assets (stock, receivables, short-term investments, fixed deposits, cash in bank and in hand)')}${num('liab', 'B. Allowed current liabilities (creditors, accrued operating costs, this year\'s tax)')}${num('adj', 'Adjustments: + fixed assets bought at end of haul, + profit taken out; − non-halal income, − already-zakat income (use a minus sign)')}${num('own', 'Muslim ownership %', 'Usually 100 for a sole proprietor.')}`,
+  fitrah: () => `<label>Rice you usually eat<select id="z_tier"><option value="f1">Imported white / Thai white rice · RM ${esc(Z().f1)}</option><option value="f2">Parboiled or brown rice · RM ${esc(Z().f2)}</option><option value="f3">Fragrant, pulut, ponni, calrose, basmati · RM ${esc(Z().f3)}</option></select></label>${num('people', 'Number of people (you and your dependants)')}`
 };
 function zCalc(k, v) {
   const N = nisab(), rate = 0.025, out = { lines: [], due: 0, note: '' };
   const need = () => { if (!N) { out.note = 'Set the nisab first (tap Zakat settings).'; return false; } return true; };
   if (k === 'income') {
-    const annual = (v.monthly || 0) * 12 + (v.other || 0);
-    out.lines.push(['Yearly income', annual]);
-    let base = annual;
-    if (v.method !== 'gross') {
-      const epf = v.epfAuto !== false ? (v.monthly || 0) * 12 * (+Z().epf || 0) / 100 : 0;
-      const ded = [['Self', +Z().self || 0], ['Spouse × ' + (v.spouses || 0), (v.spouses || 0) * (+Z().spouse || 0)], ['Children × ' + (v.kids || 0), (v.kids || 0) * (+Z().child || 0)], ['Parents', v.parents || 0], ['EPF', epf], ['Other', v.extra || 0]].filter(x => x[1]);
-      ded.forEach(d => out.lines.push(['− ' + d[0], d[1]]));
-      base = Math.max(0, annual - ded.reduce((a, d) => a + d[1], 0));
-      out.lines.push(['Net income', base]);
-    }
+    const female = v.sex === 'f', mon = v.monthly || 0, annual = mon * 12 + (v.other || 0);
+    out.lines.push(['A. Yearly income', annual]);
+    const epfPct = v.epfPct === undefined || v.epfPct === '' ? +Z().epf || 0 : +v.epfPct;
+    const ded = [['Self (diri)', +Z().self || 0], ...(female ? [] : [['Wives × ' + (v.spouses || 0), (v.spouses || 0) * (+Z().spouse || 0)], ['Children × ' + (v.kids || 0), (v.kids || 0) * (+Z().child || 0)]]),
+      ['Parents (12 × ' + money(v.parents || 0, 0) + ')', (v.parents || 0) * 12], ['EPF ' + epfPct + '%', annual * epfPct / 100], ['Tabung Haji (12 × ' + money(v.th || 0, 0) + ')', (v.th || 0) * 12],
+      ...(female ? [] : [['Moccis shares', v.moccis || 0], ['Bank Persatuan shares', v.bank || 0]])].filter(x => x[1]);
+    ded.forEach(d => out.lines.push(['− ' + d[0], d[1]]));
+    const base = Math.max(0, annual - ded.reduce((a, d) => a + d[1], 0));
+    out.lines.push(['C. Income liable for zakat (A − B)', base]);
     if (!annual || !need()) return out;
-    if (base >= N) { out.due = base * rate; out.note = 'Your ' + (v.method === 'gross' ? 'income' : 'net income') + ' is above the nisab, so zakat is due. Pay yearly, or ' + money(out.due / 12) + ' a month (e.g. by salary deduction).'; }
-    else out.note = 'Below the nisab (' + money(N, 0) + '), so income zakat is not compulsory. You can still give sedekah.';
+    if (base >= N) { out.due = base * rate; out.note = 'Above the nisab (' + money(N, 0) + '), so zakat is wajib. Through Skim Sakinah (salary deduction) that is ' + money(out.due / 12) + ' a month.'; }
+    else out.note = 'Below the nisab (' + money(N, 0) + '), so income zakat is not yet wajib. You can still give sedekah.';
+    if (female) out.note += ' For women MAINPP allows only the self, parents, EPF and Tabung Haji deductions.';
   } else if (k === 'savings' || k === 'epf' || k === 'shares' || k === 'business') {
-    const base = k === 'savings' ? v.bal : k === 'epf' ? v.wd : k === 'shares' ? (v.val || 0) + (v.div || 0) : Math.max(0, (v.assets || 0) - (v.liab || 0));
-    if (k === 'business') { out.lines.push(['Assets', v.assets || 0], ['− Liabilities', v.liab || 0]); }
+    const own = v.own === undefined || v.own === '' ? 100 : +v.own, base = k === 'savings' ? v.bal : k === 'epf' ? v.wd : k === 'shares' ? v.val : Math.max(0, (v.assets || 0) - (v.liab || 0) + (v.adj || 0));
+    if (k === 'business') { out.lines.push(['A. Current assets', v.assets || 0], ['− B. Liabilities', v.liab || 0]); if (v.adj) out.lines.push(['Adjustments', v.adj]); }
     out.lines.push(['Zakatable amount', base || 0]);
     if (!base || !need()) return out;
-    if (base >= N) { out.due = base * rate; out.note = 'Above the nisab, so 2.5% is due.'; } else out.note = 'Below the nisab (' + money(N, 0) + '), so no zakat is due on this.';
+    if (base >= N) { out.due = base * rate * (k === 'business' ? own / 100 : 1); out.note = 'At or above the nisab (' + money(N, 0) + '), so 2.5% is due' + (k === 'business' && own !== 100 ? ' on the ' + own + '% Muslim-owned share.' : '.'); } else out.note = 'Below the nisab (' + money(N, 0) + '), so no zakat is due on this.';
   } else if (k === 'gold') {
-    const price = +Z().gold, uruf = Z().uruf === '' ? null : +Z().uruf, kept = v.kept || 0, worn = v.worn || 0;
-    const wornZ = worn && uruf !== null ? Math.max(0, worn - uruf) : 0, g = kept + wornZ;
-    out.lines.push(['Kept gold', kept, 'g'], ['Worn gold above uruf', wornZ, 'g'], ['Zakatable gold', g, 'g']);
-    if (!price) { out.note = 'Enter today\'s gold price per gram in Zakat settings.'; return out; }
-    if (worn && uruf === null) out.note = 'Set the uruf (allowed weight of worn jewellery) in Zakat settings to include worn gold. ';
-    out.lines.push(['Value', g * price]);
-    if (g >= 85) { out.due = g * price * rate; out.note += 'At or above 85 g, so 2.5% of its value is due.'; } else if (g) out.note += 'Below 85 g, so no zakat is due on gold.';
+    const price = +Z().gold, uruf = +Z().uruf || 0, kept = v.kept || 0, worn = v.worn || 0;
+    const keptZ = kept >= 85 ? kept : 0, wornZ = Math.max(0, worn - uruf), g = keptZ + wornZ;
+    out.lines.push(['Stored gold' + (kept && kept < 85 ? ' (below 85 g)' : ''), keptZ, 'g'], ['Worn gold above \u2019uruf ' + uruf + ' g', wornZ, 'g']);
+    if (!kept && !worn) return out;
+    if (!g) { out.note = 'Stored gold under 85 g and worn gold within the \u2019uruf (' + uruf + ' g) are not charged.'; return out; }
+    if (!price) { out.note = 'Enter today\'s gold price per gram in Zakat settings to get the value.'; return out; }
+    out.lines.push(['Value at ' + money(price) + '/g', g * price]);
+    out.due = g * price * rate; out.note = '2.5% of the value of the gold that is charged.';
   } else if (k === 'fitrah') {
-    const r = +Z().fitrah, n = v.people || 0;
-    if (!r) { out.note = 'Enter this year\'s fitrah rate per person in Zakat settings.'; return out; }
+    const r = +Z()[v.tier || 'f1'] || 0, n = v.people || 0;
     out.lines.push(['Rate per person', r], ['People', n, '']);
-    out.due = n * r; out.note = n ? 'Pay before the Eid prayer.' : '';
+    out.due = n * r; out.note = n ? 'Best paid after dawn on 1 Syawal and before the Eid prayer; allowed throughout Ramadan.' : '';
   }
   out.due = r2(out.due); return out;
 }
@@ -323,7 +327,9 @@ function zDraw() {
   const v = zVals();
   $('fZ').querySelectorAll('input[id^=z_]').forEach(i => { const k = i.id.slice(2); if (i.type === 'checkbox') i.checked = v[k] !== false; else if (v[k] != null && v[k] !== '') i.value = v[k]; });
   const seg = $('fZ').querySelector('.seg');
-  if (seg) { const m = v.method || 'ded'; seg.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.k === m); b.onclick = () => { S.zin[zType] = { ...zVals(), method: b.dataset.k }; persist(); zDraw(); }; }); $('zDed').hidden = m === 'gross'; }
+  if (seg) { const m = v.sex || 'm'; seg.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.k === m); b.onclick = () => { S.zin[zType] = { ...zVals(), sex: b.dataset.k }; persist(); zDraw(); }; }); $('zFam').hidden = m === 'f'; }
+  const epf = $('z_epfPct'); if (epf && (v.epfPct === undefined || v.epfPct === '')) epf.value = Z().epf;
+  const tier = $('z_tier'); if (tier) tier.value = v.tier || 'f1';
   const f = $('zFill'); if (f) f.onclick = () => { const y = today().slice(0, 4), inc = Object.values(S.tx).filter(t => t.kind === 'in' && t.date.startsWith(y)), sal = inc.filter(t => t.cat === 'Salary'), ms = new Set(sal.map(t => t.date.slice(0, 7))).size; if (!inc.length) return toast('No income logged this year yet.'); S.zin.income = { ...zVals(), monthly: ms ? r2(sum(sal, 'in') / ms) : 0, other: r2(sum(inc.filter(t => t.cat !== 'Salary'), 'in')) }; persist(); zDraw(); toast('Filled in from ' + inc.length + ' income entries'); };
   const fs = $('zFillS'); if (fs) fs.onclick = () => { S.zin.savings = { ...zVals(), bal: r2(Object.values(S.goals).reduce((a, g) => a + (+g.saved || 0), 0)) }; persist(); zDraw(); };
   zResult();
@@ -332,14 +338,14 @@ function zResult() {
   const r = zCalc(zType, zVals()), t = ZT.find(x => x.k === zType);
   $('zRes').innerHTML = `<div class="tile"><span>Zakat ${esc(t.t.toLowerCase())}${zType === 'income' ? ' for the year' : ''}</span><div class="big">${money(r.due)}</div>
   ${r.lines.length ? `<table>${r.lines.map(l => `<tr><td>${esc(l[0])}</td><td>${l[2] !== undefined ? esc((+l[1] || 0).toLocaleString('en-MY', { maximumFractionDigits: 2 }) + (l[2] ? ' ' + l[2] : '')) : money(l[1])}</td></tr>`).join('')}</table>` : ''}
-  ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}${r.due > 0 ? `<div class="btns start"><button class="pri" id="zPay">Record as paid</button><button id="zRemind">Remind me yearly</button></div>` : ''}</div>`;
+  ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}${r.due > 0 ? `<div class="btns start"><button class="pri" id="zPay">Record as paid</button><button id="zRemind">${zType === 'income' ? 'Remind me monthly' : 'Remind me yearly'}</button></div>` : ''}</div>`;
   const p = $('zPay'); if (p) p.onclick = () => { const id = uid(); put('tx', id, { id, kind: 'out', amt: r.due, cat: 'Zakat', note: 'Zakat ' + t.t.toLowerCase(), date: today(), ts: Date.now() }); toast('Recorded ' + money(r.due) + ' zakat paid', () => del('tx', id)); };
   const rm = $('zRemind'); if (rm) rm.onclick = () => { openRem({ id: null, name: 'Zakat ' + t.t.toLowerCase(), amt: r.due, date: nextDate(today(), 'yearly'), freq: zType === 'income' ? 'monthly' : 'yearly', goal: '' }, true); if (zType === 'income') { $('rAmt').value = r2(r.due / 12); } };
 }
-$('fZ').addEventListener('input', e => { const i = e.target; if (!i.id.startsWith('z_')) return; const v = zVals(); v[i.id.slice(2)] = i.type === 'checkbox' ? i.checked : (i.value === '' ? '' : +i.value); S.zin[zType] = v; persist(); zResult(); });
+$('fZ').addEventListener('input', e => { const i = e.target; if (!i.id.startsWith('z_')) return; const v = zVals(); v[i.id.slice(2)] = i.type === 'checkbox' ? i.checked : i.tagName === 'SELECT' ? i.value : (i.value === '' ? '' : +i.value); S.zin[zType] = v; persist(); zResult(); });
 $('zTypes').onclick = e => { const b = e.target.closest('[data-z]'); if (b) { zType = b.dataset.z; zDraw(); } };
-$('zSetBtn').onclick = () => { const z = Z(); for (const [id, k] of [['zsGold', 'gold'], ['zsNisab', 'nisab'], ['zsSelf', 'self'], ['zsSpouse', 'spouse'], ['zsChild', 'child'], ['zsEpf', 'epf'], ['zsUruf', 'uruf'], ['zsFitrah', 'fitrah']]) $(id).value = z[k] ?? ''; $('dZSet').showModal(); };
-$('fZSet').onsubmit = e => { e.preventDefault(); const z = Z(); for (const [id, k] of [['zsGold', 'gold'], ['zsNisab', 'nisab'], ['zsSelf', 'self'], ['zsSpouse', 'spouse'], ['zsChild', 'child'], ['zsEpf', 'epf'], ['zsUruf', 'uruf'], ['zsFitrah', 'fitrah']]) z[k] = $(id).value === '' ? '' : +$(id).value; persist(); $('dZSet').close(); render(); };
+$('zSetBtn').onclick = () => { const z = Z(); for (const [id, k] of [['zsGold', 'gold'], ['zsNisab', 'nisab'], ['zsYear', 'nisabYear'], ['zsSelf', 'self'], ['zsSpouse', 'spouse'], ['zsChild', 'child'], ['zsEpf', 'epf'], ['zsUruf', 'uruf'], ['zsF1', 'f1'], ['zsF2', 'f2'], ['zsF3', 'f3']]) $(id).value = z[k] ?? ''; $('dZSet').showModal(); };
+$('fZSet').onsubmit = e => { e.preventDefault(); const z = Z(); for (const [id, k] of [['zsGold', 'gold'], ['zsNisab', 'nisab'], ['zsYear', 'nisabYear'], ['zsSelf', 'self'], ['zsSpouse', 'spouse'], ['zsChild', 'child'], ['zsEpf', 'epf'], ['zsUruf', 'uruf'], ['zsF1', 'f1'], ['zsF2', 'f2'], ['zsF3', 'f3']]) z[k] = $(id).value === '' ? '' : +$(id).value; persist(); $('dZSet').close(); render(); };
 
 /* ---------- render ---------- */
 function render() {
@@ -382,7 +388,9 @@ function render() {
   // zakat
   const N = nisab();
   $('zNisab').textContent = N ? money(N, 0) : 'Not set';
-  $('zNisabNote').textContent = +Z().nisab ? 'Entered by you.' : +Z().gold ? '85 g × ' + money(Z().gold) + ' per gram.' : 'Enter today\'s gold price (or MAINPP\'s nisab) in Zakat settings.';
+  $('zNisabNote').textContent = N ? 'Zakat MAINPP rate for ' + (Z().nisabYear || '') + '. Update it each year in Zakat settings.' : 'Enter MAINPP\'s nisab for this year in Zakat settings.';
+  const zl = Object.values(S.tx).filter(t => t.cat === 'Zakat' && t.date.startsWith(y)).sort((a, b) => b.date.localeCompare(a.date));
+  $('zLog').innerHTML = zl.length ? zl.map(t => `<div class="item"><div class="row"><span class="grow"><b>${esc(t.note || 'Zakat')}</b><br><span class="muted small">${esc(mon(pd(t.date), { day: 'numeric', month: 'short', year: 'numeric' }))}</span></span><span class="amt">${money(t.amt)}</span></div><div class="acts"><button data-et="${esc(t.id)}">Edit</button><button class="ghost" data-dt="${esc(t.id)}">Delete</button></div></div>`).join('') : '<div class="empty">Nothing recorded yet this year. Tap "Record as paid" after you pay.</div>';
   if (location.hash === '#zakat') zDraw();
 }
 

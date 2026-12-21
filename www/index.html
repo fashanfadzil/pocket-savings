@@ -104,7 +104,7 @@
     <div class="zres" id="zRes" aria-live="polite"></div>
     <h3>Paid this year</h3>
     <div class="list" id="zLog"></div>
-    <p class="muted small">Rates follow the common Malaysian method (2.5%, nisab = 85 g gold). Deduction and fitrah amounts are editable in Zakat settings: check them against MAINPP's calculator at <a href="https://zakat.mainpp.gov.my/kalkulator-zakat/" target="_blank" rel="noopener">zakat.mainpp.gov.my</a> (link opens in your browser). For a ruling on your own case, ask your zakat office.</p>
+    <p class="muted small">Calculations follow Zakat MAINPP's calculators (Pulau Pinang): 2.5%, nisab RM 33,890 for 2026, deductions, 250 g ’uruf and fitrah rates as published on <a href="https://zakat.mainpp.gov.my/kalkulator-zakat/" target="_blank" rel="noopener">zakat.mainpp.gov.my</a>. This is an estimate: for your own case or to pay, contact MAINPP (04-549 8088).</p>
   </section>
 </div>
 
@@ -212,14 +212,16 @@
 
 <dialog id="dZSet"><h3>Zakat settings</h3>
 <form id="fZSet">
-  <label>Gold price per gram (RM)<input id="zsGold" type="number" inputmode="decimal" step="0.01" min="0"></label>
-  <label>Nisab (RM) — leave blank to use 85 g × gold price<input id="zsNisab" type="number" inputmode="decimal" step="0.01" min="0"></label>
-  <h4>Income zakat deductions (per year)</h4>
-  <div class="split"><label>Self<input id="zsSelf" type="number" inputmode="decimal" min="0"></label><label>Each spouse<input id="zsSpouse" type="number" inputmode="decimal" min="0"></label></div>
-  <div class="split"><label>Each child<input id="zsChild" type="number" inputmode="decimal" min="0"></label><label>EPF % of salary<input id="zsEpf" type="number" inputmode="decimal" step="0.5" min="0"></label></div>
+  <p class="muted small">Starting values are Zakat MAINPP's (Pulau Pinang), checked 21 Dec 2026. Update the nisab each year from zakat.mainpp.gov.my.</p>
+  <div class="split"><label>Nisab (RM per year)<input id="zsNisab" type="number" inputmode="decimal" step="0.01" min="0" required></label><label>For year<input id="zsYear" type="number" inputmode="numeric" min="2000" max="2100"></label></div>
+  <label>Gold price per gram today (RM), for zakat emas<input id="zsGold" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <h4>Zakat pendapatan deductions (per year)</h4>
+  <div class="split"><label>Self (diri)<input id="zsSelf" type="number" inputmode="decimal" min="0"></label><label>Each wife (isteri)<input id="zsSpouse" type="number" inputmode="decimal" min="0"></label></div>
+  <div class="split"><label>Each child (anak)<input id="zsChild" type="number" inputmode="decimal" min="0"></label><label>Usual EPF %<input id="zsEpf" type="number" inputmode="decimal" step="0.5" min="0"></label></div>
   <h4>Gold &amp; fitrah</h4>
-  <div class="split"><label>Uruf for worn gold (g)<input id="zsUruf" type="number" inputmode="decimal" min="0"></label><label>Fitrah per person (RM)<input id="zsFitrah" type="number" inputmode="decimal" step="0.01" min="0"></label></div>
-  <p class="muted small">Starting values are common examples only. Set them to the figures on MAINPP's calculator for this year.</p>
+  <label>’Uruf for worn gold (grams)<input id="zsUruf" type="number" inputmode="decimal" min="0"></label>
+  <div class="split"><label>Fitrah: white rice<input id="zsF1" type="number" inputmode="decimal" step="0.01" min="0"></label><label>Brown / parboiled<input id="zsF2" type="number" inputmode="decimal" step="0.01" min="0"></label></div>
+  <label>Fitrah: fragrant / basmati rice<input id="zsF3" type="number" inputmode="decimal" step="0.01" min="0"></label>
   <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
 </form></dialog>
 

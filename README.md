@@ -14,7 +14,7 @@ A personal finance app for your phone: savings plans with a timeline (Gantt) cha
 
 ## Zakat figures
 
-Nisab = 85 g of gold × the gold price you enter (or type the nisab directly). Rate 2.5%. Deduction amounts for income zakat, the uruf for worn gold and the fitrah rate are editable under *Zakat settings*: set them to your zakat office's figures for the year (e.g. MAINPP for Pulau Pinang).
+Calculations follow Zakat MAINPP (Pulau Pinang): nisab RM 33,890 for 2026, 2.5%, income deductions (self RM 9,000, each wife RM 3,000, each child RM 1,000, parents, EPF %, Tabung Haji, Moccis and Bank Persatuan shares), 250 g 'uruf for worn gold, fitrah RM 10 / 15 / 25 by rice type. All figures are editable under *Zakat settings*: update the nisab each year from zakat.mainpp.gov.my.
 
 ## Develop
 
