@@ -1,0 +1,20 @@
+{
+  "name": "pocket-savings",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal finance app: savings plans, spending, reminders, zakat. Data stays on the phone.",
+  "scripts": {
+    "serve": "npx http-server www -p 8080 -c-1",
+    "android:add": "cap add android",
+    "android:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "appId": "app.pocketsavings.mobile",
+  "appName": "Pocket savings",
+  "webDir": "www",
+  "backgroundColor": "#1a0f1f",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "iconColor": "#ff8fa3" }
+  }
+}

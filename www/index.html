@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a0f1f">
+<meta name="description" content="Track savings goals, spending, reminders, zakat and long-term plans. Data stays on your phone.">
+<title>Pocket savings</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ SIGN IN ============ -->
+<main id="auth" class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ff8fa3"/><path d="M14 36a18 14 0 0 1 36 0v6a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z" fill="#1a0f1f"/><rect x="26" y="14" width="12" height="4" rx="2" fill="#1a0f1f"/><circle cx="40" cy="34" r="2.5" fill="#ff8fa3"/></svg>
+    <h1>Pocket savings</h1>
+    <p class="muted">Your money, goals and zakat. Everything stays on this phone.</p>
+  </div>
+
+  <div id="authList">
+    <h2 class="sm">Who's using the app?</h2>
+    <div class="list" id="profList"></div>
+    <div class="btns start"><button class="pri" id="newProf">Create profile</button><button class="ghost" id="guestBtn">Continue as guest</button></div>
+    <p class="muted small">Profiles live only on this phone. A PIN keeps others in your household out of your profile. Use Backup in the menu to move to a new phone.</p>
+  </div>
+
+  <div id="pinView" hidden>
+    <button class="ghost back" id="pinBack">‹ Profiles</button>
+    <h2 id="pinName" class="center"></h2>
+    <p class="muted center" id="pinMsg">Enter your PIN</p>
+    <div class="dots" id="pinDots"></div>
+    <div class="pad" id="pad"></div>
+  </div>
+</main>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+<div class="wrap">
+  <header><button class="who" id="whoBtn"><span class="av" id="whoAv"></span><span id="whoName"></span><span class="muted">▾</span></button>
+  <span class="muted small" id="hdrDate"></span></header>
+
+  <!-- HOME -->
+  <section id="v-home">
+    <div class="hero">
+      <div class="muted">Saved toward your plans</div>
+      <div class="big" id="heroBig">—</div>
+      <div class="bar"><i id="heroBar"></i></div>
+      <div class="muted" id="heroSub"></div>
+    </div>
+    <div class="split">
+      <div class="tile"><span>Income this month</span><b id="mIn"></b></div>
+      <div class="tile"><span>Spent this month</span><b id="mOut"></b></div>
+    </div>
+    <h2>Coming up</h2>
+    <div class="list" id="homeRem"></div>
+    <h2>Plans</h2>
+    <div class="list" id="homeGoals"></div>
+    <h2>Zakat this year</h2>
+    <div class="tile" id="homeZakat"></div>
+  </section>
+
+  <!-- SPENDING -->
+  <section id="v-spend" hidden>
+    <div class="row h"><h2>Money in &amp; out</h2>
+      <div class="monthnav"><button id="mPrev" aria-label="Previous month">‹</button><span id="mLabel" class="muted"></span><button id="mNext" aria-label="Next month">›</button></div></div>
+    <div class="split">
+      <div class="tile"><span>In</span><b id="sIn"></b></div>
+      <div class="tile"><span>Out</span><b id="sOut"></b></div>
+    </div>
+    <h3>Where it went</h3>
+    <div class="cats" id="cats"></div>
+    <h3>Transactions</h3>
+    <div class="list" id="txList"></div>
+  </section>
+
+  <!-- PLAN -->
+  <section id="v-plan" hidden>
+    <div class="row h"><h2>Plans &amp; goals</h2>
+      <div class="seg" id="planMode" role="group" aria-label="View"><button data-k="chart" aria-pressed="true">Timeline</button><button data-k="list" aria-pressed="false">List</button></div></div>
+    <div id="planChart"></div>
+    <div class="list" id="goalList" hidden></div>
+    <div class="btns start"><button class="pri" id="addGoal">New plan</button></div>
+  </section>
+
+  <!-- REMINDERS -->
+  <section id="v-reminders" hidden>
+    <h2>Reminders</h2>
+    <p class="muted" id="remHelp">Bills, saving dates, zakat — anything with a date. Tick one off and it moves to its next date.</p>
+    <div class="list" id="remList"></div>
+    <div class="btns start"><button class="pri" id="addRem">New reminder</button></div>
+  </section>
+
+  <!-- ZAKAT -->
+  <section id="v-zakat" hidden>
+    <h2>Zakat</h2>
+    <div class="tile nisab"><div class="row"><span class="grow"><span>Nisab this year</span><b id="zNisab"></b></span><button id="zSetBtn">Zakat settings</button></div>
+      <p class="muted small" id="zNisabNote"></p></div>
+    <div class="scroll chipsrow" id="zTypes" role="tablist"></div>
+    <form id="fZ" class="zform"></form>
+    <div class="zres" id="zRes" aria-live="polite"></div>
+    <h3>Paid this year</h3>
+    <div class="list" id="zLog"></div>
+    <p class="muted small">Rates follow the common Malaysian method (2.5%, nisab = 85 g gold). Deduction and fitrah amounts are editable in Zakat settings: check them against MAINPP's calculator at <a href="https://zakat.mainpp.gov.my/kalkulator-zakat/" target="_blank" rel="noopener">zakat.mainpp.gov.my</a> (link opens in your browser). For a ruling on your own case, ask your zakat office.</p>
+  </section>
+</div>
+
+<button class="fab pri" id="fab" aria-label="Add transaction">+</button>
+
+<nav class="tabs" aria-label="Sections"><div class="wrap">
+  <a href="#home" data-v="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+  <a href="#spend" data-v="spend"><svg viewBox="0 0 24 24"><path d="M4 7h16v12H4z"/><path d="M4 7l2-3h12l2 3"/><path d="M16 13h2"/></svg>Spending</a>
+  <a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 6h9M7 12h11M5 18h7"/><path d="M3 3v18"/></svg>Plan</a>
+  <a href="#reminders" data-v="reminders"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>Reminders</a>
+  <a href="#zakat" data-v="zakat"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z"/></svg>Zakat</a>
+</div></nav>
+</div>
+
+<!-- ============ DIALOGS ============ -->
+<dialog id="dProf"><h3>Create profile</h3>
+<form id="fProf">
+  <label>Your name<input id="pName" maxlength="24" required autocomplete="off"></label>
+  <label>PIN (4 to 6 digits)<input id="pPin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="new-password"></label>
+  <label>Type the PIN again<input id="pPin2" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="new-password"></label>
+  <p class="err" id="pErr"></p>
+  <p class="muted small">There is no "forgot PIN": if you forget it, the profile can only be deleted. Keep a backup.</p>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Create</button></div>
+</form></dialog>
+
+<dialog id="dMenu"><h3 id="menuTitle">Menu</h3>
+<div class="menu">
+  <button data-m="settings">Settings (currency, budget)</button>
+  <button data-m="pin" id="mPin">Change PIN</button>
+  <button data-m="backup">Backup &amp; restore</button>
+  <button data-m="switch">Lock &amp; switch profile</button>
+  <button data-m="delete" class="danger">Delete this profile</button>
+  <button data-close class="ghost">Close</button>
+</div></dialog>
+
+<dialog id="dSet"><h3>Settings</h3>
+<form id="fSet">
+  <label>Currency<select id="sCur"></select></label>
+  <label>Monthly spending limit (optional)<input id="sBudget" type="number" inputmode="decimal" step="1" min="0"></label>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
+</form></dialog>
+
+<dialog id="dPin"><h3>Change PIN</h3>
+<form id="fPin">
+  <label>Current PIN<input id="cOld" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></label>
+  <label>New PIN (4 to 6 digits)<input id="cNew" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="new-password"></label>
+  <p class="err" id="cErr"></p>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save PIN</button></div>
+</form></dialog>
+
+<dialog id="dBackup"><h3>Backup &amp; restore</h3>
+<div class="menu">
+  <p class="muted small">A backup holds this profile's data (not its PIN). Keep it somewhere safe, e.g. send it to yourself.</p>
+  <button id="bDown">Save backup file</button>
+  <button id="bCopy">Copy backup as text</button>
+  <label>Restore from file<input type="file" id="bFile" accept=".json,application/json,text/plain"></label>
+  <label>…or paste backup text<textarea id="bText" rows="3"></textarea></label>
+  <button id="bRestore" class="pri">Restore pasted text</button>
+  <p class="muted small" id="bMsg"></p>
+  <button data-close class="ghost">Close</button>
+</div></dialog>
+
+<dialog id="dConfirm"><h3 id="cfTitle"></h3><p id="cfText" class="muted"></p>
+  <div class="btns"><button class="ghost" data-close>Cancel</button><button class="pri danger-bg" id="cfOk">Delete</button></div></dialog>
+
+<dialog id="dTx"><h3 id="txTitle">Add transaction</h3>
+<form id="fTx">
+  <div class="seg" role="group" aria-label="Type"><button type="button" data-k="out" aria-pressed="true">Spent</button><button type="button" data-k="in" aria-pressed="false">Received</button></div>
+  <label>Amount<input id="txAmt" type="number" inputmode="decimal" step="0.01" min="0.01" required></label>
+  <label>Category<select id="txCat"></select></label>
+  <label>Note<input id="txNote" maxlength="80" placeholder="Optional"></label>
+  <label>Date<input id="txDate" type="date" required></label>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
+</form></dialog>
+
+<dialog id="dGoal"><h3 id="goalTitle">New plan</h3>
+<form id="fGoal">
+  <div class="chips" id="goalPresets"></div>
+  <label>Name<input id="gName" maxlength="40" required></label>
+  <label>Target amount<input id="gTarget" type="number" inputmode="decimal" step="0.01" min="1" required></label>
+  <label>Already saved<input id="gSaved" type="number" inputmode="decimal" step="0.01" min="0" value="0"></label>
+  <div class="split"><label>Start saving<input id="gStart" type="date" required></label><label>Reach it by<input id="gBy" type="date" required></label></div>
+  <input type="hidden" id="gKind">
+  <p class="muted small" id="gHint"></p>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save plan</button></div>
+</form></dialog>
+
+<dialog id="dDep"><h3 id="depTitle">Add to plan</h3>
+<form id="fDep">
+  <div class="seg" role="group" aria-label="Direction"><button type="button" data-k="add" aria-pressed="true">Put in</button><button type="button" data-k="take" aria-pressed="false">Take out</button></div>
+  <label>Amount<input id="depAmt" type="number" inputmode="decimal" step="0.01" min="0.01" required></label>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
+</form></dialog>
+
+<dialog id="dRem"><h3 id="remTitle">New reminder</h3>
+<form id="fRem">
+  <div class="chips" id="remPresets"></div>
+  <label>What<input id="rName" maxlength="50" required></label>
+  <label>Amount (optional)<input id="rAmt" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <label>Next date<input id="rDate" type="date" required></label>
+  <label>Repeats<select id="rFreq"><option value="once">Once</option><option value="weekly">Every week</option><option value="monthly" selected>Every month</option><option value="yearly">Every year</option></select></label>
+  <label>When ticked off<select id="rGoal"></select></label>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save reminder</button></div>
+</form></dialog>
+
+<dialog id="dZSet"><h3>Zakat settings</h3>
+<form id="fZSet">
+  <label>Gold price per gram (RM)<input id="zsGold" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <label>Nisab (RM) — leave blank to use 85 g × gold price<input id="zsNisab" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <h4>Income zakat deductions (per year)</h4>
+  <div class="split"><label>Self<input id="zsSelf" type="number" inputmode="decimal" min="0"></label><label>Each spouse<input id="zsSpouse" type="number" inputmode="decimal" min="0"></label></div>
+  <div class="split"><label>Each child<input id="zsChild" type="number" inputmode="decimal" min="0"></label><label>EPF % of salary<input id="zsEpf" type="number" inputmode="decimal" step="0.5" min="0"></label></div>
+  <h4>Gold &amp; fitrah</h4>
+  <div class="split"><label>Uruf for worn gold (g)<input id="zsUruf" type="number" inputmode="decimal" min="0"></label><label>Fitrah per person (RM)<input id="zsFitrah" type="number" inputmode="decimal" step="0.01" min="0"></label></div>
+  <p class="muted small">Starting values are common examples only. Set them to the figures on MAINPP's calculator for this year.</p>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
+</form></dialog>
+
+<div id="toast" hidden role="status"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
