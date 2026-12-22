@@ -168,3 +168,21 @@ button.link{background:none;border:0;padding:0;min-height:32px;color:var(--rose)
 label.check{display:flex;align-items:flex-start;gap:10px;font-size:15px;color:var(--ink);margin:10px 0 4px;line-height:1.35}
 label.check input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--rose)}
 #payLeft{margin-top:10px}#payLeft b{display:block}
+/* dashboard */
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpis .tile b{display:block;font-size:22px;font-weight:600;margin:2px 0}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-bottom:6px}
+.chartwrap{position:relative}
+.chart{width:100%;height:auto;display:block;touch-action:pan-y}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .ax{fill:var(--soft);font-size:11px}
+.chart .col{cursor:pointer;transition:opacity .15s}.chart .col.dim{opacity:.45}
+.tip{margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px}.tip b{display:block;width:100%;font-size:14px;font-weight:600}
+.pdone{font-size:15px;margin:0}
+.hb{display:grid;gap:4px;padding:8px 0}.hb+.hb{border-top:1px solid var(--line)}
+.hb .bar{height:8px}
+.st.good{color:#6fd39a}.st.warn{color:var(--warn)}
+.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:15px}
+.checks li{display:flex;gap:10px;align-items:center}.checks li.ok{color:var(--soft)}.checks li.ok span:first-child{color:#6fd39a}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

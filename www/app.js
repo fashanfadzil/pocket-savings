@@ -403,6 +403,78 @@ function openInc(s) {
   $('iName').value = s ? s.name : ''; $('iAmt').value = s ? s.amt : ''; $('iFreq').value = s ? s.freq : 'monthly'; $('dInc').showModal(); if (!s) $('iName').focus();
 }
 
+/* ---------- dashboard ---------- */
+const DC = { in: '#338ced', out: '#e76624', sav: '#00a888' }; // validated for CVD on the dark card surface
+const savedIn = key => Object.values(S.goals).reduce((a, g) => a + (g.log || []).filter(l => pmKey(l[0]) === key).reduce((b, l) => b + l[1], 0), 0);
+function pmStats(key) { const t = Object.values(S.tx).filter(x => pmKey(x.date) === key); return { inc: sum(t, 'in'), out: sum(t, 'out'), sav: savedIn(key), t }; }
+const short = n => { n = +n || 0; const a = Math.abs(n); return (n < 0 ? '−' : '') + (a >= 1e6 ? (a / 1e6).toFixed(1) + 'm' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k' : Math.round(a)); };
+function barChart(keys) {
+  const data = keys.map(k => ({ k, ...pmStats(k) })), max = Math.max(1, ...data.flatMap(d => [d.inc, d.out, d.sav]));
+  const W = 340, H = 190, L = 34, B = 24, T = 8, pw = (W - L) / data.length, bw = Math.min(14, (pw - 14) / 3), y = v => T + (H - T - B) * (1 - v / max);
+  const ticks = [0, .5, 1].map(f => max * f);
+  const lab = k => { const [yy, mm] = k.split('-').map(Number); return mon(new Date(yy, mm - 1, 1), { month: 'short' }); };
+  const bar = (x, v, c) => v > 0 ? `<path d="M${x},${y(0)}V${y(v) + 4}q0,-4 4,-4h${bw - 8}q4,0 4,4V${y(0)}z" fill="${c}"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Income, spending and savings for the last ${data.length} months">
+    ${ticks.map(v => `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${short(v)}</text>`).join('')}
+    ${data.map((d, i) => { const x0 = L + i * pw + (pw - (bw * 3 + 4)) / 2; return `<g class="col" data-i="${i}">${bar(x0, d.inc, DC.in)}${bar(x0 + bw + 2, d.out, DC.out)}${bar(x0 + 2 * (bw + 2), d.sav, DC.sav)}
+      <text x="${L + i * pw + pw / 2}" y="${H - 6}" class="ax" text-anchor="middle">${lab(d.k)}</text><rect x="${L + i * pw}" y="0" width="${pw}" height="${H}" fill="transparent"/></g>`; }).join('')}
+  </svg>`;
+}
+let dashTable = false;
+function dashHtml() {
+  const cur = pmKey(today()), s = pmStats(cur), left = s.inc - s.out - s.sav, rate = s.inc ? Math.round(s.sav / s.inc * 100) : 0;
+  const keys = [...Array(6)].map((_, i) => pmShift(cur, i - 5));
+  const goals = Object.values(S.goals), byPlace = {};
+  goals.forEach(g => { const w = whereOf(g); byPlace[w] = (byPlace[w] || 0) + (+g.saved || 0); });
+  const places = Object.entries(byPlace).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]), pMax = Math.max(1, ...places.map(e => e[1])), pTot = places.reduce((a, e) => a + e[1], 0);
+  const cats = {}; s.t.filter(t => t.kind === 'out').forEach(t => cats[t.cat] = (cats[t.cat] || 0) + (+t.amt || 0));
+  let cl = Object.entries(cats).sort((a, b) => b[1] - a[1]); if (cl.length > 6) cl = [...cl.slice(0, 5), ['Other', cl.slice(5).reduce((a, e) => a + e[1], 0)]];
+  const cMax = Math.max(1, ...cl.map(e => e[1]));
+  const status = g => { if (g.saved >= g.target) return ['good', '✓', 'Reached']; if (!g.by || !g.start) return ['', '', 'No date']; const a = pd(g.start), b = pd(g.by), f = Math.min(1, Math.max(0, (Date.now() - a) / (b - a || 1))), exp = (g.target) * f; return g.saved >= exp * 0.95 ? ['good', '✓', 'On track'] : ['warn', '!', 'Behind by ' + money(exp - g.saved, 0)]; };
+  const pp = Object.values(S.rem).filter(r => r.payday), payStart = pmRange(cur)[0], done = pp.filter(r => r.last && r.last >= payStart);
+  const y = today().slice(0, 4), it = incomeTotals(), zPaid = sum(Object.values(S.tx).filter(t => t.cat === 'Zakat' && t.date.startsWith(y)), 'out'), zi = zCalc('income', S.zin.income || {});
+  const hbar = (name, v, max, c, sub) => `<div class="hb"><div class="row"><span class="grow">${esc(name)}</span><b>${money(v, 0)}</b></div><div class="bar"><i style="width:${(v / max * 100).toFixed(1)}%;background:${c}"></i></div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
+  return `<p class="muted">${esc(pmLabel(cur))}${PAY().cycle ? ' (pay month)' : ''}</p>
+  <div class="kpis">
+    <div class="tile"><span><i class="sw" style="background:${DC.in}"></i>Income</span><b>${money(s.inc, 0)}</b></div>
+    <div class="tile"><span><i class="sw" style="background:${DC.out}"></i>Spent</span><b>${money(s.out, 0)}</b>${S.set.budget || G().exp ? `<span class="small">of ${money(S.set.budget || G().exp, 0)} budget</span>` : ''}</div>
+    <div class="tile"><span><i class="sw" style="background:${DC.sav}"></i>Saved</span><b>${money(s.sav, 0)}</b><span class="small">${rate}% of income</span></div>
+    <div class="tile"><span>Left</span><b class="${left < 0 ? 'due' : ''}">${money(left, 0)}</b><span class="small">income − spent − saved</span></div>
+  </div>
+  <h3>Last 6 months</h3>
+  <div class="tile">
+    <div class="legend"><span><i class="sw" style="background:${DC.in}"></i>Income</span><span><i class="sw" style="background:${DC.out}"></i>Spent</span><span><i class="sw" style="background:${DC.sav}"></i>Saved</span></div>
+    ${dashTable ? `<table class="pay"><tr><td class="muted">Month</td><td class="muted">Income</td><td class="muted">Spent</td><td class="muted">Saved</td></tr>${keys.map(k => { const d = pmStats(k); return `<tr><td>${esc(pmLabel(k))}</td><td>${money(d.inc, 0)}</td><td>${money(d.out, 0)}</td><td>${money(d.sav, 0)}</td></tr>`; }).join('')}</table>`
+      : `<div class="chartwrap">${barChart(keys)}<div class="tip" id="dTip" aria-live="polite"></div></div><p class="muted small">Tap a month to see its numbers. "Saved" counts money you add to plans from this version on.</p>`}
+    <div class="btns start"><button class="link" id="dTab">${dashTable ? 'Show as chart' : 'Show as table'}</button></div>
+  </div>
+  <h3>This payday's plan</h3>
+  <div class="tile">${pp.length ? `<p class="pdone">${done.length} of ${pp.length} transfers done</p><div class="bar"><i style="width:${(done.length / pp.length * 100).toFixed(0)}%;background:${DC.sav}"></i></div>
+    <ul class="checks">${pp.map(r => { const ok = done.includes(r); return `<li class="${ok ? 'ok' : ''}"><span aria-hidden="true">${ok ? '✓' : '○'}</span><span class="grow">${esc(r.name)}</span><span>${money(r.amt, 0)}</span><span class="sr">${ok ? 'done' : 'not done yet'}</span></li>`; }).join('')}</ul>`
+    : '<p class="muted">No payday plan yet. Set one up in Plan → Guide.</p>'}</div>
+  <h3>Where your savings are</h3>
+  <div class="tile">${places.length ? `<p class="muted small">Total ${money(pTot, 0)}</p>` + places.map(([k, v]) => hbar((PLACES[k] || PLACES.other).n, v, pMax, DC.sav, Math.round(v / pTot * 100) + '%')).join('') : '<p class="muted">Nothing saved in plans yet.</p>'}</div>
+  <h3>Plans</h3>
+  <div class="tile">${goals.length ? goals.map(g => { const [c, ic, tx] = status(g), p = g.target ? Math.min(100, g.saved / g.target * 100) : 0; return `<div class="hb"><div class="row"><span class="grow">${esc(g.name)}</span><b>${Math.round(p)}%</b></div><div class="bar"><i style="width:${p.toFixed(1)}%"></i></div><div class="small"><span class="st ${c}">${ic ? `<span aria-hidden="true">${ic}</span> ` : ''}${esc(tx)}</span> · ${money(g.saved, 0)} of ${money(g.target, 0)}${g.by ? ' by ' + esc(mon(pd(g.by), { month: 'short', year: 'numeric' })) : ''}</div></div>`; }).join('') : '<p class="muted">No plans yet.</p>'}</div>
+  <h3>Spending by category</h3>
+  <div class="tile">${cl.length ? cl.map(([c, v]) => hbar(c, v, cMax, DC.out, Math.round(v / s.out * 100) + '% of spending')).join('') : '<p class="muted">No spending logged this month.</p>'}</div>
+  <h3>${y} so far</h3>
+  <div class="kpis">
+    <div class="tile"><span>Income received</span><b>${money(it.gotYear, 0)}</b>${it.yearly ? `<span class="small">of ${money(it.yearly, 0)} expected</span>` : ''}</div>
+    <div class="tile"><span>Zakat paid</span><b>${money(zPaid, 0)}</b>${zi.due ? `<span class="small">of ${money(zi.due, 0)} income zakat</span>` : ''}</div>
+  </div>`;
+}
+function bindDash() {
+  const t = $('dTab'); if (t) t.onclick = () => { dashTable = !dashTable; render(); };
+  const svg = document.querySelector('#v-dash svg.chart'), tip = $('dTip'); if (!svg) return;
+  const cur = pmKey(today()), keys = [...Array(6)].map((_, i) => pmShift(cur, i - 5));
+  svg.onclick = svg.onpointermove = e => { const g = e.target.closest('.col'); if (!g) return; const i = +g.dataset.i, d = pmStats(keys[i]);
+    svg.querySelectorAll('.col').forEach(c => c.classList.toggle('dim', c !== g));
+    tip.innerHTML = `<b>${esc(pmLabel(keys[i]))}</b><span><i class="sw" style="background:${DC.in}"></i>Income ${money(d.inc, 0)}</span><span><i class="sw" style="background:${DC.out}"></i>Spent ${money(d.out, 0)}</span><span><i class="sw" style="background:${DC.sav}"></i>Saved ${money(d.sav, 0)}</span>`;
+  };
+  const last = svg.querySelector('.col[data-i="5"]'); if (last) last.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
 /* ---------- transactions ---------- */
 const CATS = { out: ['Food', 'Groceries', 'Transport', 'Petrol', 'Bills', 'Rent', 'Loan', 'Shopping', 'Health', 'Family', 'Sedekah', 'Zakat', 'Fun', 'Other'], in: ['Salary', 'Side income', 'Bonus', 'Gift', 'Refund', 'Other'] };
 const txs = () => Object.values(S.tx).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
@@ -574,6 +646,7 @@ function render() {
   // plan
   $('planMode').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === planMode));
   $('planChart').hidden = planMode !== 'chart'; $('goalList').hidden = planMode !== 'list'; $('planGuide').hidden = planMode !== 'guide'; $('addGoalRow').hidden = planMode === 'guide';
+  if (location.hash === '#dash') { $('dashBody').innerHTML = dashHtml(); bindDash(); }
   if (planMode === 'guide') { $('planGuide').innerHTML = guideHtml(); bindGuide(); }
   else if (planMode === 'chart') $('planChart').innerHTML = gantt(goals);
   else $('goalList').innerHTML = goals.length ? goals.map(g => goalCard(g)).join('') : '<div class="empty">No plans yet.</div>';
@@ -590,13 +663,14 @@ function render() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = ['home', 'spend', 'plan', 'reminders', 'zakat'];
+const VIEWS = ['home', 'spend', 'plan', 'reminders', 'zakat', 'dash'];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
   VIEWS.forEach(x => $('v-' + x).hidden = x !== v);
   document.querySelectorAll('nav.tabs a').forEach(a => a.dataset.v === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('fab').hidden = !(v === 'home' || v === 'spend');
   if (v === 'zakat' && S) zDraw();
+  if (v === 'dash' && S) { $('dashBody').innerHTML = dashHtml(); bindDash(); }
   window.scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -632,7 +706,7 @@ $('planMode').onclick = e => { const b = e.target.closest('button'); if (b) { pl
 
 let depId = null;
 function openDep(g) { depId = g.id; $('depTitle').textContent = g.name; seg($('fDep'), 'add'); $('depAmt').value = ''; $('dDep').showModal(); $('depAmt').focus(); }
-$('fDep').onsubmit = e => { e.preventDefault(); const g = S.goals[depId]; if (!g) return; const a = +$('depAmt').value * ($('fDep').dataset.k === 'take' ? -1 : 1), prev = { ...g }; put('goals', g.id, { ...g, saved: Math.max(0, r2(g.saved + a)) }); $('dDep').close(); toast((a > 0 ? 'Added ' : 'Took out ') + money(Math.abs(a)), () => put('goals', prev.id, prev)); };
+$('fDep').onsubmit = e => { e.preventDefault(); const g = S.goals[depId]; if (!g) return; const a = +$('depAmt').value * ($('fDep').dataset.k === 'take' ? -1 : 1), prev = { ...g }; put('goals', g.id, { ...g, saved: Math.max(0, r2(g.saved + a)), log: [...(g.log || []), [today(), r2(Math.max(a, -g.saved))]] }); $('dDep').close(); toast((a > 0 ? 'Added ' : 'Took out ') + money(Math.abs(a)), () => put('goals', prev.id, prev)); };
 
 let rEdit = null;
 const RP = [['Rent', 'monthly'], ['Car loan', 'monthly'], ['TNB electricity', 'monthly'], ['Water bill', 'monthly'], ['Phone & internet', 'monthly'], ['PTPTN', 'monthly'], ['Tabung Haji deposit', 'monthly'], ['Save for a plan', 'monthly'], ['Insurance / takaful', 'yearly'], ['Road tax', 'yearly'], ['Zakat', 'yearly']];
@@ -651,10 +725,10 @@ $('fInc').onsubmit = e => { e.preventDefault(); const id = incEdit || uid(); S.i
 $('addRem').onclick = () => openRem();
 function doneRem(r) {
   const prevR = { ...r }, g = r.goal && S.goals[r.goal], prevG = g && { ...g };
-  if (g && r.amt) put('goals', g.id, { ...g, saved: r2(g.saved + r.amt) });
+  if (g && r.amt) put('goals', g.id, { ...g, saved: r2(g.saved + r.amt), log: [...(g.log || []), [today(), r2(r.amt)]] });
   let msg = 'Done';
   if (r.freq === 'once') del('rem', r.id);
-  else { const nx = x => r.payday ? nextPayday(nextDate(ds(new Date(pd(x).getFullYear(), pd(x).getMonth(), 1)), 'monthly')) : nextDate(x, r.freq); let d = nx(r.date); while (daysTo(d) < 0) d = nx(d); put('rem', r.id, { ...r, date: d }); msg = 'Next one: ' + whenTxt(d); }
+  else { const nx = x => r.payday ? nextPayday(nextDate(ds(new Date(pd(x).getFullYear(), pd(x).getMonth(), 1)), 'monthly')) : nextDate(x, r.freq); let d = nx(r.date); while (daysTo(d) < 0) d = nx(d); put('rem', r.id, { ...r, date: d, last: today() }); msg = 'Next one: ' + whenTxt(d); }
   toast(g && r.amt ? money(r.amt) + ' added to ' + g.name : msg, () => { put('rem', prevR.id, prevR); if (prevG) put('goals', prevG.id, prevG); });
 }
 
