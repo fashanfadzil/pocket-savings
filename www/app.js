@@ -25,7 +25,7 @@ const saveProfiles = l => store.set(PK, l);
 const ZDEF = { gold: '', nisab: 33890, nisabYear: 2026, self: 9000, spouse: 3000, child: 1000, epf: 11, uruf: 250, f1: 10, f2: 15, f3: 25 };
 const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, inc: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
 let S = null, prof = null;
-function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; S.inc = S.inc || {}; const op = S.set.guide && +S.set.guide.pay; if (op && !Object.keys(S.inc).length) S.inc.salary = { id: 'salary', name: 'Salary', amt: op, freq: 'monthly', year: today().slice(0, 4) }; }
+function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; S.inc = S.inc || {}; Object.values(S.rem).forEach(r => { if (r.id.startsWith('pp-')) r.payday = 1; }); const op = S.set.guide && +S.set.guide.pay; if (op && !Object.keys(S.inc).length) S.inc.salary = { id: 'salary', name: 'Salary', amt: op, freq: 'monthly', year: today().slice(0, 4) }; }
 function persist() { if (prof) store.set(DK(prof.id), { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, set: S.set }); }
 function put(k, id, obj) { S[k][id] = obj; persist(); render(); if (k === 'rem') scheduleNotifs(); }
 function del(k, id) { delete S[k][id]; persist(); render(); if (k === 'rem') scheduleNotifs(); }
@@ -135,6 +135,19 @@ $('bFile').onchange = async e => { const f = e.target.files[0]; if (f) restore(a
 
 /* ---------- dates ---------- */
 function nextDate(s, f) { const d = pd(s); if (f === 'weekly') d.setDate(d.getDate() + 7); else if (f === 'monthly') { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); } else if (f === 'yearly') d.setFullYear(d.getFullYear() + 1); return ds(d); }
+
+/* ---------- pay month: from one payday to the day before the next ---------- */
+const PAY = () => { const g = (S && S.set.guide) || {}; return { day: Math.min(31, Math.max(1, +g.day || 25)), early: g.early !== false, cycle: !!g.cycle }; };
+function payDateIn(y, m) { // m: 0-11. Payday in that month; moved to Friday if it falls on a weekend
+  const P = PAY(), d = new Date(y, m, Math.min(P.day, new Date(y, m + 1, 0).getDate()));
+  if (P.early) { const w = d.getDay(); if (w === 6) d.setDate(d.getDate() - 1); if (w === 0) d.setDate(d.getDate() - 2); }
+  return d;
+}
+const pmKey = s => { if (!PAY().cycle) return s.slice(0, 7); const d = pd(s), y = d.getFullYear(), m = d.getMonth(); return ds(payDateIn(y, m)) <= s ? ds(new Date(y, m, 1)).slice(0, 7) : ds(new Date(y, m - 1, 1)).slice(0, 7); };
+const pmShift = (key, n) => { const [y, m] = key.split('-').map(Number); return ds(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+function pmRange(key) { const [y, m] = key.split('-').map(Number); if (!PAY().cycle) return [ds(new Date(y, m - 1, 1)), ds(new Date(y, m, 0))]; const a = payDateIn(y, m - 1), b = payDateIn(y, m); b.setDate(b.getDate() - 1); return [ds(a), ds(b)]; }
+const pmLabel = key => { const [y, m] = key.split('-').map(Number); if (!PAY().cycle) return mon(new Date(y, m - 1, 1), { month: 'long', year: 'numeric' }); const [a, b] = pmRange(key), o = { day: 'numeric', month: 'short' }; return mon(pd(a), o) + ' – ' + mon(pd(b), o); };
+function nextPayday(from) { const t = from || today(), d = pd(t); for (let k = 0; k < 3; k++) { const p = ds(payDateIn(d.getFullYear(), d.getMonth() + k)); if (p >= t) return p; } }
 const daysTo = s => Math.round((pd(s) - pd(today())) / 864e5);
 function whenTxt(s) { const n = daysTo(s); if (n < 0) return (-n) + (n === -1 ? ' day' : ' days') + ' late'; if (n === 0) return 'Due today'; if (n === 1) return 'Tomorrow'; if (n < 7) return 'In ' + n + ' days'; return mon(pd(s), { day: 'numeric', month: 'short' }); }
 const FREQ = { once: 'One-off', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
@@ -207,7 +220,7 @@ function gantt(goals) {
 }
 function capacity() { // average (in − out) over the last 3 complete months that have data
   const now = new Date(), res = [];
-  for (let k = 1; k <= 3; k++) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1), key = ds(d).slice(0, 7), t = Object.values(S.tx).filter(x => x.date.startsWith(key)); if (t.length) res.push(sum(t, 'in') - sum(t, 'out')); }
+  for (let k = 1; k <= 3; k++) { const key = pmShift(pmKey(today()), -k), t = Object.values(S.tx).filter(x => pmKey(x.date) === key); if (t.length) res.push(sum(t, 'in') - sum(t, 'out')); }
   return res.length ? res.reduce((a, b) => a + b, 0) / res.length : 0;
 }
 
@@ -243,7 +256,6 @@ function whereOf(g) {
   const months = g.by ? mi(pd(g.by)) - mi(new Date()) : 99;
   return months <= 60 ? 'mmf' : 'wahed';
 }
-function nextPayday() { const d = new Date(), day = Math.min(28, Math.max(1, +G().day || 25)); let t = new Date(d.getFullYear(), d.getMonth(), day); if (ds(t) < today()) t = new Date(d.getFullYear(), d.getMonth() + 1, day); return ds(t); }
 const r10 = n => Math.max(0, Math.ceil(n / 10) * 10);
 
 /* income sources */
@@ -253,7 +265,7 @@ function incomeTotals() {
   const monthly = src.filter(s => s.freq === 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
   const yearlyOnly = src.filter(s => s.freq !== 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
   const ins = Object.values(S.tx).filter(t => t.kind === 'in');
-  return { monthly, yearlyOnly, yearly: monthly * 12 + yearlyOnly, gotMonth: sum(ins.filter(t => t.date.startsWith(today().slice(0, 7))), 'in'), gotYear: sum(ins.filter(t => t.date.startsWith(String(y))), 'in'), n: src.length };
+  return { monthly, yearlyOnly, yearly: monthly * 12 + yearlyOnly, gotMonth: sum(ins.filter(t => pmKey(t.date) === pmKey(today())), 'in'), gotYear: sum(ins.filter(t => t.date.startsWith(String(y))), 'in'), n: src.length };
 }
 function incomeHtml() {
   const list = Object.values(S.inc || {}).sort((a, b) => (b.amt || 0) - (a.amt || 0)), t = incomeTotals();
@@ -261,7 +273,7 @@ function incomeHtml() {
     ${list.length ? `<table class="pay">${list.map(s => `<tr><td><b>${esc(s.name)}</b><span class="muted">${esc(FREQS[s.freq] || '')}${s.freq === 'once' ? ' (' + esc(s.year) + ')' : ''} · <button class="link" data-ei="${esc(s.id)}">Edit</button> · <button class="link" data-di="${esc(s.id)}">Delete</button></span></td><td>${money(s.amt, 0)}</td></tr>`).join('')}</table>`
     : '<p class="muted">Add your salary first, then any other money that comes in: side income, rental, allowance, bonus.</p>'}
     <div class="btns start"><button class="pri" id="addInc">Add income</button></div></div>
-  ${list.length ? `<div class="split"><div class="tile"><span>Monthly income</span><b>${money(t.monthly, 0)}</b><span class="small">Received this month: ${money(t.gotMonth, 0)}</span></div>
+  ${list.length ? `<div class="split"><div class="tile"><span>Monthly income</span><b>${money(t.monthly, 0)}</b><span class="small">Received this ${PAY().cycle ? 'pay ' : ''}month: ${money(t.gotMonth, 0)}</span></div>
     <div class="tile"><span>Yearly income</span><b>${money(t.yearly, 0)}</b><span class="small">Received in ${today().slice(0, 4)}: ${money(t.gotYear, 0)}</span></div></div>
     <p class="muted small">"Received" counts money you log as Received in the Spending tab.</p>` : ''}`;
 }
@@ -310,7 +322,7 @@ function applyPlan(lines) {
   }
   const keep = new Set(lines.map(l => 'pp-' + l.id)), date = nextPayday();
   for (const id of Object.keys(S.rem)) if ((id.startsWith('pp-') || id.startsWith('pay-')) && !keep.has(id)) delete S.rem[id];
-  for (const l of lines) { const id = 'pp-' + l.id, old = S.rem[id]; S.rem[id] = { id, name: l.name + ' → ' + (PLACES[l.where] || PLACES.other).n, amt: l.amt, date: old ? old.date : date, freq: 'monthly', goal: S.goals[l.goal] ? l.goal : '' }; }
+  for (const l of lines) { const id = 'pp-' + l.id, old = S.rem[id]; S.rem[id] = { id, name: l.name + ' → ' + (PLACES[l.where] || PLACES.other).n, amt: l.amt, date: old && old.date >= today() ? old.date : date, freq: 'monthly', payday: 1, goal: S.goals[l.goal] ? l.goal : '' }; }
   S.set.payplan = { lines: lines.map(({ id, name, where, amt, goal }) => ({ id, name, where, amt, goal })), saved: today() };
   ppDraft = null; persist(); render(); scheduleNotifs();
   toast(lines.length + ' payday reminder' + (lines.length > 1 ? 's' : '') + ' set: see Reminders');
@@ -353,6 +365,8 @@ function guideHtml() {
   <form id="fGuide" class="tile">
     <div class="split"><label>Spending per month<input id="gdExp" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.exp)}"></label>
     <label>Payday (day of month)<input id="gdDay" type="number" inputmode="numeric" min="1" max="31" value="${esc(gd.day)}"></label></div>
+    <label class="check"><input type="checkbox" id="gdEarly"${gd.early !== false ? ' checked' : ''}> Paid on the Friday before if payday falls on a weekend</label>
+    <label class="check"><input type="checkbox" id="gdCycle"${gd.cycle ? ' checked' : ''}> Count my month from payday to the day before next payday</label>
     ${hasEF ? '' : `<label>Already saved for emergencies<input id="gdEF" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.efSaved)}"></label>`}
     <button type="button" id="gdFill">Fill spending from what I've logged</button>
   </form>
@@ -361,9 +375,9 @@ function guideHtml() {
 function guideRefresh() { if ($('gdOut')) { $('gdOut').innerHTML = guideOut(); $('incBox').innerHTML = incomeHtml(); bindOut(); } }
 function bindGuide() {
   const f = $('fGuide'); if (!f) return;
-  f.addEventListener('input', e => { const g = G(), i = e.target; if (i.id === 'gdExp') g.exp = i.value === '' ? '' : +i.value; if (i.id === 'gdDay') g.day = +i.value || 25; if (i.id === 'gdEF') g.efSaved = i.value === '' ? '' : +i.value; persist(); });
-  f.addEventListener('change', () => { if (!ppDraft) guideRefresh(); });
-  $('gdFill').onclick = () => { const now = new Date(), out = []; for (let k = 1; k <= 3; k++) { const key = ds(new Date(now.getFullYear(), now.getMonth() - k, 1)).slice(0, 7), t = Object.values(S.tx).filter(x => x.date.startsWith(key) && x.cat !== 'Zakat'); if (t.length) out.push(sum(t, 'out')); } if (!out.length) return toast('Log a few months of spending first.'); G().exp = Math.round(out.reduce((a, b) => a + b) / out.length); persist(); render(); toast('Averaged your last ' + out.length + ' month' + (out.length > 1 ? 's' : '')); };
+  f.addEventListener('input', e => { const g = G(), i = e.target; if (i.id === 'gdExp') g.exp = i.value === '' ? '' : +i.value; if (i.id === 'gdDay') g.day = +i.value || 25; if (i.id === 'gdEarly') g.early = i.checked; if (i.id === 'gdCycle') { g.cycle = i.checked; month = null; } if (i.id === 'gdEF') g.efSaved = i.value === '' ? '' : +i.value; persist(); });
+  f.addEventListener('change', e => { if (e.target.type === 'checkbox' || e.target.id === 'gdDay') { const np = nextPayday(); Object.values(S.rem).filter(r => r.payday).forEach(r => r.date = np); persist(); scheduleNotifs(); month = null; render(); return; } if (!ppDraft) guideRefresh(); });
+  $('gdFill').onclick = () => { const now = new Date(), out = []; for (let k = 1; k <= 3; k++) { const key = pmShift(pmKey(today()), -k), t = Object.values(S.tx).filter(x => pmKey(x.date) === key && x.cat !== 'Zakat'); if (t.length) out.push(sum(t, 'out')); } if (!out.length) return toast('Log a few months of spending first.'); G().exp = Math.round(out.reduce((a, b) => a + b) / out.length); persist(); render(); toast('Averaged your last ' + out.length + ' month' + (out.length > 1 ? 's' : '')); };
   bindOut();
 }
 function bindOut() {
@@ -393,7 +407,7 @@ function openInc(s) {
 const CATS = { out: ['Food', 'Groceries', 'Transport', 'Petrol', 'Bills', 'Rent', 'Loan', 'Shopping', 'Health', 'Family', 'Sedekah', 'Zakat', 'Fun', 'Other'], in: ['Salary', 'Side income', 'Bonus', 'Gift', 'Refund', 'Other'] };
 const txs = () => Object.values(S.tx).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
 const sum = (arr, k) => arr.filter(t => t.kind === k).reduce((a, t) => a + (+t.amt || 0), 0);
-let month = today().slice(0, 7);
+let month = null;
 
 /* ---------- reminders ---------- */
 function remCard(r) {
@@ -536,7 +550,9 @@ function render() {
   $('heroBig').textContent = money(saved);
   $('heroBar').style.width = (target ? Math.min(100, saved / target * 100) : 0) + '%';
   $('heroSub').textContent = goals.length ? Math.round(target ? saved / target * 100 : 0) + '% of ' + money(target, 0) + ' across ' + goals.length + (goals.length > 1 ? ' plans' : ' plan') : 'Start a plan to see your savings grow here.';
-  const cm = today().slice(0, 7), mt = txs().filter(t => t.date.startsWith(cm)), mOut = sum(mt, 'out');
+  const cm = pmKey(today()), mt = txs().filter(t => pmKey(t.date) === cm), mOut = sum(mt, 'out');
+  $('mInL').textContent = PAY().cycle ? 'Income this pay month' : 'Income this month'; $('mOutL').textContent = PAY().cycle ? 'Spent this pay month' : 'Spent this month';
+  { const bud = S.set.budget || +G().exp || 0, np = nextPayday(ds(new Date(Date.now() + 864e5))), days = Math.max(1, daysTo(np)), left = bud - mOut; $('payLeft').hidden = !PAY().cycle || !bud; if (PAY().cycle && bud) $('payLeft').innerHTML = `<span>Left to spend until payday (${esc(mon(pd(np), { day: 'numeric', month: 'short' }))})</span><b class="${left < 0 ? 'due' : ''}">${money(left, 0)}</b><span class="small">${left > 0 ? 'About ' + money(left / days, 0) + ' a day for ' + days + ' day' + (days > 1 ? 's' : '') : 'Over your ' + money(bud, 0) + ' spending budget'}</span>`; }
   $('mIn').textContent = money(sum(mt, 'in'));
   $('mOut').textContent = money(mOut) + (S.set.budget ? ' / ' + money(S.set.budget, 0) : '');
   $('mOut').className = S.set.budget && mOut > S.set.budget ? 'due' : '';
@@ -546,10 +562,10 @@ function render() {
   const y = today().slice(0, 4), zPaid = sum(Object.values(S.tx).filter(t => t.cat === 'Zakat' && t.date.startsWith(y)), 'out'), zi = zCalc('income', S.zin.income || {});
   $('homeZakat').innerHTML = `<div class="row"><span>Paid in ${y}<b>${money(zPaid)}</b></span>${zi.due ? `<span>Income zakat<b>${money(zi.due / 12)}<span class="muted small">/mo</span></b></span>` : ''}</div><div class="btns start"><button data-go="zakat">Zakat calculator</button></div>`;
   // spending
-  const [yy, mm] = month.split('-').map(Number);
-  $('mLabel').textContent = mon(new Date(yy, mm - 1, 1), { month: 'long', year: 'numeric' });
+  if (!month) month = pmKey(today());
+  $('mLabel').textContent = pmLabel(month);
   $('mNext').disabled = month >= cm;
-  const st = txs().filter(t => t.date.startsWith(month)), out = sum(st, 'out');
+  const st = txs().filter(t => pmKey(t.date) === month), out = sum(st, 'out');
   $('sIn').textContent = money(sum(st, 'in')); $('sOut').textContent = money(out);
   const bc = {}; st.filter(t => t.kind === 'out').forEach(t => bc[t.cat] = (bc[t.cat] || 0) + (+t.amt || 0));
   const bcs = Object.entries(bc).sort((a, b) => b[1] - a[1]);
@@ -638,12 +654,12 @@ function doneRem(r) {
   if (g && r.amt) put('goals', g.id, { ...g, saved: r2(g.saved + r.amt) });
   let msg = 'Done';
   if (r.freq === 'once') del('rem', r.id);
-  else { let d = nextDate(r.date, r.freq); while (daysTo(d) < 0) d = nextDate(d, r.freq); put('rem', r.id, { ...r, date: d }); msg = 'Next one: ' + whenTxt(d); }
+  else { const nx = x => r.payday ? nextPayday(nextDate(ds(new Date(pd(x).getFullYear(), pd(x).getMonth(), 1)), 'monthly')) : nextDate(x, r.freq); let d = nx(r.date); while (daysTo(d) < 0) d = nx(d); put('rem', r.id, { ...r, date: d }); msg = 'Next one: ' + whenTxt(d); }
   toast(g && r.amt ? money(r.amt) + ' added to ' + g.name : msg, () => { put('rem', prevR.id, prevR); if (prevG) put('goals', prevG.id, prevG); });
 }
 
-$('mPrev').onclick = () => { const [y, m] = month.split('-').map(Number); month = ds(new Date(y, m - 2, 1)).slice(0, 7); render(); };
-$('mNext').onclick = () => { const [y, m] = month.split('-').map(Number); month = ds(new Date(y, m, 1)).slice(0, 7); render(); };
+$('mPrev').onclick = () => { month = pmShift(month, -1); render(); };
+$('mNext').onclick = () => { month = pmShift(month, 1); render(); };
 
 document.body.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !S) return; const d = b.dataset;
