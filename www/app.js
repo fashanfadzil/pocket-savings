@@ -23,10 +23,10 @@ const saveProfiles = l => store.set(PK, l);
 
 // Figures from Zakat MAINPP (zakat.mainpp.gov.my), checked 21 Dec 2026. All editable in Zakat settings.
 const ZDEF = { gold: '', nisab: 33890, nisabYear: 2026, self: 9000, spouse: 3000, child: 1000, epf: 11, uruf: 250, f1: 10, f2: 15, f3: 25 };
-const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, inc: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
+const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, inc: {}, bills: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
 let S = null, prof = null;
-function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; S.inc = S.inc || {}; Object.values(S.rem).forEach(r => { if (r.id.startsWith('pp-')) r.payday = 1; }); const op = S.set.guide && +S.set.guide.pay; if (op && !Object.keys(S.inc).length) S.inc.salary = { id: 'salary', name: 'Salary', amt: op, freq: 'monthly', year: today().slice(0, 4) }; }
-function persist() { if (prof) store.set(DK(prof.id), { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, set: S.set }); }
+function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; S.inc = S.inc || {}; S.bills = S.bills || {}; Object.values(S.rem).forEach(r => { if (r.id.startsWith('pp-')) r.payday = 1; }); const op = S.set.guide && +S.set.guide.pay; if (op && !Object.keys(S.inc).length) S.inc.salary = { id: 'salary', name: 'Salary', amt: op, freq: 'monthly', year: today().slice(0, 4) }; }
+function persist() { if (prof) store.set(DK(prof.id), { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, bills: S.bills, set: S.set }); }
 function put(k, id, obj) { S[k][id] = obj; persist(); render(); if (k === 'rem') scheduleNotifs(); }
 function del(k, id) { delete S[k][id]; persist(); render(); if (k === 'rem') scheduleNotifs(); }
 
@@ -118,7 +118,7 @@ $('fPin').onsubmit = async e => {
 };
 function confirmBox(title, text, ok) { $('cfTitle').textContent = title; $('cfText').textContent = text; $('cfOk').onclick = () => { $('dConfirm').close(); ok(); }; $('dConfirm').showModal(); }
 
-const backupText = () => JSON.stringify({ app: 'pocket-savings', v: 1, name: prof.name, saved: new Date().toISOString(), data: { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, set: S.set } });
+const backupText = () => JSON.stringify({ app: 'pocket-savings', v: 1, name: prof.name, saved: new Date().toISOString(), data: { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, bills: S.bills, set: S.set } });
 $('bDown').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([backupText()], { type: 'application/json' })); a.download = 'pocket-savings-' + prof.name.replace(/\W+/g, '_') + '-' + today() + '.json'; document.body.append(a); a.click(); a.remove(); $('bMsg').textContent = 'Backup file saved to your downloads.'; };
 $('bCopy').onclick = async () => { try { await navigator.clipboard.writeText(backupText()); $('bMsg').textContent = 'Copied. Paste it into a note or send it to yourself.'; } catch (e) { $('bText').value = backupText(); $('bText').select(); $('bMsg').textContent = 'Copy blocked: the backup is in the box above, select and copy it.'; } };
 function restore(txt) {
@@ -378,7 +378,7 @@ function guideHtml() {
   <div id="incBox">${incomeHtml()}</div>
   <h3>Your spending &amp; payday</h3>
   <form id="fGuide" class="tile">
-    <div class="split"><label>Spending per month<input id="gdExp" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.exp)}"></label>
+    <div class="split"><label>Spending per month<input id="gdExp" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.exp)}">${billsTotal() ? `<span class="muted small">Include your fixed bills: ${money(billsTotal(), 0)} a month</span>` : ''}</label>
     <label>Payday (day of month)<input id="gdDay" type="number" inputmode="numeric" min="1" max="31" value="${esc(gd.day)}"></label></div>
     <label class="check"><input type="checkbox" id="gdEarly"${gd.early !== false ? ' checked' : ''}> Paid on the Friday before if payday falls on a weekend</label>
     <label class="check"><input type="checkbox" id="gdCycle"${gd.cycle ? ' checked' : ''}> Count my month from payday to the day before next payday</label>
@@ -492,8 +492,43 @@ function bindDash() {
   const last = svg.querySelector('.col[data-i="5"]'); if (last) last.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 
+/* ---------- fixed bills: electricity, water, phone, wifi, rent… ---------- */
+const BILL_PRESETS = [['Electricity (TNB)', 'Electricity'], ['Water', 'Water'], ['Phone', 'Phone'], ['Internet / Wi-Fi', 'Internet'], ['Rent', 'Rent'], ['House loan', 'Loan'], ['Car loan', 'Loan'], ['Takaful / insurance', 'Insurance'], ['PTPTN', 'Loan'], ['Streaming', 'Bills']];
+const dueIn = (day, y, m) => ds(new Date(y, m, Math.min(+day || 1, new Date(y, m + 1, 0).getDate())));
+function nextDue(day, from) { const d = pd(from); for (let k = 0; k < 3; k++) { const x = dueIn(day, d.getFullYear(), d.getMonth() + k); if (x >= from) return x; } }
+const billPaid = (id, key) => Object.values(S.tx).filter(t => t.bill === id && pmKey(t.date) === key);
+const billsTotal = () => Object.values(S.bills).reduce((a, b) => a + (+b.amt || 0), 0);
+function billsHtml(key) {
+  const list = Object.values(S.bills).sort((a, b) => (+a.day || 0) - (+b.day || 0));
+  if (!list.length) return `<div class="empty">Add the bills you pay every month (electricity, water, phone, Wi-Fi…) and tick them off as you pay.<div class="btns"><button class="pri" id="addBill">Add a bill</button></div></div>`;
+  const rows = list.map(b => { const paid = billPaid(b.id, key), amt = sum(paid, 'out'); return { b, paid, amt }; });
+  const done = rows.filter(r => r.paid.length), paidSum = done.reduce((a, r) => a + r.amt, 0), left = rows.filter(r => !r.paid.length).reduce((a, r) => a + (+r.b.amt || 0), 0);
+  return `<div class="tile"><div class="row"><span class="grow">Fixed bills<b>${money(billsTotal(), 0)}<span class="muted small"> a month</span></b></span><span>Paid ${done.length} of ${rows.length}<b class="${left ? '' : 'ok'}">${left ? money(left, 0) + ' to pay' : 'All paid'}</b></span></div>
+    <div class="bar"><i style="width:${(done.length / rows.length * 100).toFixed(0)}%"></i></div>
+    <table class="pay">${rows.map(({ b, paid, amt }) => `<tr><td><b>${paid.length ? '<span class="okc" aria-hidden="true">✓ </span>' : ''}${esc(b.name)}</b><span class="muted">${paid.length ? 'Paid ' + esc(mon(pd(paid[paid.length - 1].date), { day: 'numeric', month: 'short' })) + (paid.length > 1 ? ' (' + paid.length + ' payments)' : '') : 'Due on the ' + esc(ord(b.day)) + (b.rem ? ' · reminder on' : '')}</span>
+      <span class="muted">${paid.length ? '' : `<button class="link" data-pb="${esc(b.id)}">Pay</button> · `}<button class="link" data-eb="${esc(b.id)}">Edit</button></span></td><td>${money(paid.length ? amt : b.amt, 0)}</td></tr>`).join('')}</table>
+    <div class="btns start"><button id="addBill">Add a bill</button></div></div>`;
+}
+const ord = n => { n = +n || 1; const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+let billEdit = null;
+function openBill(b) {
+  billEdit = b ? b.id : null; $('billTitle').textContent = b ? 'Edit bill' : 'Add a bill'; $('billPresets').hidden = !!b; $('bDel').hidden = !b;
+  $('bCat').innerHTML = CATS.out.map(c => `<option${c === (b ? b.cat : 'Bills') ? ' selected' : ''}>${c}</option>`).join('');
+  $('bName').value = b ? b.name : ''; $('bAmt').value = b ? b.amt : ''; $('bDay').value = b ? b.day : ''; $('bRem').checked = b ? !!b.rem : true; $('dBill').showModal(); if (!b) $('bName').focus();
+}
+function syncBillRem(b) {
+  const id = 'bill-' + b.id;
+  if (!b.rem) { delete S.rem[id]; return; }
+  const old = S.rem[id]; S.rem[id] = { id, name: 'Pay ' + b.name, amt: +b.amt || 0, date: old && old.date >= today() ? dueIn(b.day, pd(old.date).getFullYear(), pd(old.date).getMonth()) : nextDue(b.day, today()), freq: 'monthly', goal: '', bill: b.id };
+}
+function payBill(b) { openTx(null, { kind: 'out', cat: b.cat, note: b.name, amt: b.amt, bill: b.id, title: 'Pay ' + b.name }); }
+function billLogged(billId, date) { // a payment moves that bill's reminder past this pay month
+  const r = S.rem['bill-' + billId], b = S.bills[billId]; if (!r || !b) return;
+  const end = pmRange(pmKey(date))[1]; if (r.date <= end) { let d = r.date; while (d <= end) { const n = pd(d); n.setDate(n.getDate() + 1); d = nextDue(b.day, ds(n)); } S.rem[r.id] = { ...r, date: d }; }
+}
+
 /* ---------- transactions ---------- */
-const CATS = { out: ['Food', 'Groceries', 'Transport', 'Petrol', 'Bills', 'Rent', 'Loan', 'Shopping', 'Health', 'Family', 'Sedekah', 'Zakat', 'Fun', 'Other'], in: ['Salary', 'Side income', 'Bonus', 'Gift', 'Refund', 'Other'] };
+const CATS = { out: ['Food', 'Groceries', 'Transport', 'Petrol', 'Electricity', 'Water', 'Phone', 'Internet', 'Bills', 'Rent', 'Loan', 'Insurance', 'Shopping', 'Health', 'Family', 'Sedekah', 'Zakat', 'Fun', 'Other'], in: ['Salary', 'Side income', 'Bonus', 'Gift', 'Refund', 'Other'] };
 const txs = () => Object.values(S.tx).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
 const sum = (arr, k) => arr.filter(t => t.kind === k).reduce((a, t) => a + (+t.amt || 0), 0);
 let month = null;
@@ -503,7 +538,7 @@ function remCard(r) {
   const n = daysTo(r.date), g = r.goal && S.goals[r.goal];
   return `<div class="item"><div class="row"><b class="grow">${esc(r.name)}</b>${r.amt ? `<span class="amt">${money(r.amt)}</span>` : ''}</div>
   <div class="muted small"><span class="${n <= 2 ? 'due' : ''}">${esc(whenTxt(r.date))}</span> · ${FREQ[r.freq] || ''}${g ? ' · adds to ' + esc(g.name) : ''}</div>
-  <div class="acts"><button class="pri" data-done="${esc(r.id)}">${g ? 'Saved it' : 'Done'}</button><button data-er="${esc(r.id)}">Edit</button><button class="ghost" data-dr="${esc(r.id)}">Delete</button></div></div>`;
+  <div class="acts"><button class="pri" data-done="${esc(r.id)}">${g ? 'Saved it' : r.bill ? 'Paid' : 'Done'}</button><button data-er="${esc(r.id)}">Edit</button><button class="ghost" data-dr="${esc(r.id)}">Delete</button></div></div>`;
 }
 
 /* phone notifications (Android app only) */
@@ -654,6 +689,7 @@ function render() {
   if (!month) month = pmKey(today());
   $('mLabel').textContent = pmLabel(month);
   $('mNext').disabled = month >= cm;
+  $('billBox').innerHTML = billsHtml(month); { const ab = $('addBill'); if (ab) ab.onclick = () => openBill(); }
   const st = txs().filter(t => pmKey(t.date) === month), out = sum(st, 'out');
   $('sIn').textContent = money(sum(st, 'in')); $('sOut').textContent = money(out);
   const bc = {}; st.filter(t => t.kind === 'out').forEach(t => bc[t.cat] = (bc[t.cat] || 0) + (+t.amt || 0));
@@ -698,10 +734,10 @@ function seg(form, val) { form.querySelectorAll('.seg button').forEach(b => { b.
 
 let txEdit = null;
 const fillCats = (k, cur) => $('txCat').innerHTML = CATS[k].map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('');
-let txSrc = '';
-function openTx(t, pre) { txEdit = t ? t.id : null; txSrc = pre ? pre.src : ''; $('txTitle').textContent = t ? 'Edit transaction' : pre ? 'Got money' : 'Add transaction'; const k = t ? t.kind : pre ? pre.kind : 'out'; seg($('fTx'), k); fillCats(k, t ? t.cat : pre && pre.cat); $('txAmt').value = t ? t.amt : pre && pre.amt ? pre.amt : ''; $('txNote').value = t ? t.note || '' : pre ? pre.note : ''; $('txDate').value = t ? t.date : today(); $('dTx').showModal(); if (!t) $('txAmt').focus(); }
+let txSrc = '', txBill = '';
+function openTx(t, pre) { txEdit = t ? t.id : null; txSrc = pre ? pre.src || '' : ''; txBill = pre ? pre.bill || '' : ''; $('txTitle').textContent = t ? 'Edit transaction' : pre ? pre.title || 'Got money' : 'Add transaction'; const k = t ? t.kind : pre ? pre.kind : 'out'; seg($('fTx'), k); fillCats(k, t ? t.cat : pre && pre.cat); $('txAmt').value = t ? t.amt : pre && pre.amt ? pre.amt : ''; $('txNote').value = t ? t.note || '' : pre ? pre.note : ''; $('txDate').value = t ? t.date : today(); $('dTx').showModal(); if (!t) $('txAmt').focus(); }
 $('fTx').addEventListener('segchange', () => fillCats($('fTx').dataset.k));
-$('fTx').onsubmit = e => { e.preventDefault(); const id = txEdit || uid(), old = S.tx[id]; put('tx', id, { id, kind: $('fTx').dataset.k, amt: r2($('txAmt').value), cat: $('txCat').value, note: $('txNote').value.trim(), date: $('txDate').value, src: $('fTx').dataset.k === 'in' ? (txSrc || (old && old.src) || '') : '', ts: old ? old.ts : Date.now() }); $('dTx').close(); toast(txEdit ? 'Transaction updated' : 'Transaction added'); };
+$('fTx').onsubmit = e => { e.preventDefault(); const id = txEdit || uid(), old = S.tx[id]; put('tx', id, { id, kind: $('fTx').dataset.k, amt: r2($('txAmt').value), cat: $('txCat').value, note: $('txNote').value.trim(), date: $('txDate').value, src: $('fTx').dataset.k === 'in' ? (txSrc || (old && old.src) || '') : '', bill: $('fTx').dataset.k === 'out' ? (txBill || (old && old.bill) || '') : '', ts: old ? old.ts : Date.now() }); if (txBill && !txEdit) { billLogged(txBill, $('txDate').value); persist(); scheduleNotifs(); render(); } $('dTx').close(); toast(txEdit ? 'Transaction updated' : 'Transaction added'); };
 $('fab').onclick = () => openTx();
 
 let gEdit = null;
@@ -745,12 +781,20 @@ $('addRem').onclick = () => openRem();
 function doneRem(r) {
   const prevR = { ...r }, g = r.goal && S.goals[r.goal], prevG = g && { ...g };
   if (g && r.amt) put('goals', g.id, { ...g, saved: r2(g.saved + r.amt), log: [...(g.log || []), [today(), r2(r.amt)]] });
-  let msg = 'Done';
+  let msg = 'Done', billTx = null;
+  const bl = r.bill && S.bills[r.bill]; if (bl && r.amt) { billTx = uid(); S.tx[billTx] = { id: billTx, kind: 'out', amt: r2(r.amt), cat: bl.cat, note: bl.name, date: today(), bill: bl.id, ts: Date.now() }; msg = 'Logged ' + money(r.amt) + ' for ' + bl.name + ' (edit it in Spending if different)'; }
   if (r.freq === 'once') del('rem', r.id);
-  else { const nx = x => r.payday ? nextPayday(nextDate(ds(new Date(pd(x).getFullYear(), pd(x).getMonth(), 1)), 'monthly')) : nextDate(x, r.freq); let d = nx(r.date); while (daysTo(d) < 0) d = nx(d); put('rem', r.id, { ...r, date: d, last: today() }); msg = 'Next one: ' + whenTxt(d); }
-  toast(g && r.amt ? money(r.amt) + ' added to ' + g.name : msg, () => { put('rem', prevR.id, prevR); if (prevG) put('goals', prevG.id, prevG); });
+  else { const nx = x => r.payday ? nextPayday(nextDate(ds(new Date(pd(x).getFullYear(), pd(x).getMonth(), 1)), 'monthly')) : nextDate(x, r.freq); let d = nx(r.date); while (daysTo(d) < 0) d = nx(d); put('rem', r.id, { ...r, date: d, last: today() }); msg = billTx ? msg + '. Next one: ' + whenTxt(d) : 'Next one: ' + whenTxt(d); }
+  toast(g && r.amt ? money(r.amt) + ' added to ' + g.name : msg, () => { if (billTx) delete S.tx[billTx]; put('rem', prevR.id, prevR); if (prevG) put('goals', prevG.id, prevG); }, null, billTx ? 8000 : 0);
 }
 
+$('billBox').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.pb) payBill(S.bills[b.dataset.pb]); if (b.dataset.eb) openBill(S.bills[b.dataset.eb]); });
+$('billPresets').innerHTML = BILL_PRESETS.map(p => `<button type="button" data-c="${p[1]}">${p[0]}</button>`).join('');
+$('billPresets').onclick = e => { const b = e.target.closest('button'); if (b) { $('bName').value = b.textContent; $('bCat').value = b.dataset.c; $('bAmt').focus(); } };
+$('fBill').onsubmit = e => { e.preventDefault(); const id = billEdit || uid(), b = { id, name: $('bName').value.trim(), amt: r2($('bAmt').value), day: Math.min(31, Math.max(1, +$('bDay').value || 1)), cat: $('bCat').value, rem: $('bRem').checked }; S.bills[id] = b; syncBillRem(b); persist(); scheduleNotifs(); $('dBill').close(); render(); toast(billEdit ? 'Bill updated' : 'Bill added' + (b.rem ? ': reminder on the ' + ord(b.day) : '')); };
+$('bDel').onclick = () => { const b = S.bills[billEdit], r = S.rem['bill-' + billEdit]; delete S.bills[billEdit]; delete S.rem['bill-' + billEdit]; persist(); scheduleNotifs(); $('dBill').close(); render(); toast('Bill removed', () => { S.bills[b.id] = b; if (r) S.rem[r.id] = r; persist(); scheduleNotifs(); render(); }); };
+$('addSpend').onclick = () => openTx();
+$('addIn').onclick = () => openTx(null, { kind: 'in', cat: 'Salary', note: '', title: 'Money in' });
 $('mPrev').onclick = () => { month = pmShift(month, -1); render(); };
 $('mNext').onclick = () => { month = pmShift(month, 1); render(); };
 
@@ -790,10 +834,10 @@ async function checkUpdate(manual) {
     if (u.minNative && nativeN < u.minNative) { if (manual) toast('This update needs a new app install. Get the latest APK from the releases page.'); return; }
     const list = (await U.list()).bundles || [];
     let b = list.find(x => x.version === u.version && x.status !== 'error');
-    if (!b) b = await U.download({ url: u.url, version: u.version });
+    if (!b) { const { minNative, ...opt } = u; b = await U.download(opt); } // url, version, checksum and anything else update.json carries
     await U.next({ id: b.id });
     toast('Update downloaded. It applies next time you open the app.', () => U.set({ id: b.id }), 'Restart now', 12000);
-  } catch (e) { if (manual) toast('Could not check for updates. Check your internet and try again.'); }
+  } catch (e) { if (manual) toast('Could not update: ' + String((e && e.message) || e).slice(0, 120), null, null, 10000); }
   finally { updBusy = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });

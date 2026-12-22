@@ -78,6 +78,9 @@
       <div class="tile"><span>In</span><b id="sIn"></b></div>
       <div class="tile"><span>Out</span><b id="sOut"></b></div>
     </div>
+    <div class="btns start"><button class="pri" id="addSpend">+ Add spending</button><button id="addIn">+ Money in</button></div>
+    <h3>Fixed bills</h3>
+    <div id="billBox"></div>
     <h3>Where it went</h3>
     <div class="cats" id="cats"></div>
     <h3>Transactions</h3>
@@ -216,6 +219,16 @@
   <label id="iAmtL">Amount each month (take-home)<input id="iAmt" type="number" inputmode="decimal" step="0.01" min="0" required></label>
   <label>How often<select id="iFreq"><option value="monthly">Every month</option><option value="weekly">Every week</option><option value="daily">Every day</option><option value="any">Whenever I get it (any amount, any day)</option><option value="yearly">Once a year</option><option value="once">One-off this year</option></select></label>
   <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save income</button></div>
+</form></dialog>
+<dialog id="dBill"><h3 id="billTitle">Add a bill</h3>
+<form id="fBill">
+  <div class="chips" id="billPresets"></div>
+  <label>Name<input id="bName" maxlength="40" required placeholder="Electricity (TNB)"></label>
+  <div class="split"><label>Usual amount<input id="bAmt" type="number" inputmode="decimal" step="0.01" min="0" required></label>
+  <label>Due day of month<input id="bDay" type="number" inputmode="numeric" min="1" max="31" required placeholder="5"></label></div>
+  <label>Category<select id="bCat"></select></label>
+  <label class="check"><input type="checkbox" id="bRem" checked> Remind me on the due date</label>
+  <div class="btns"><button type="button" class="ghost danger" id="bDel" hidden>Delete</button><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save bill</button></div>
 </form></dialog>
 <dialog id="dRem"><h3 id="remTitle">New reminder</h3>
 <form id="fRem">
