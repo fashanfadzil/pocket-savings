@@ -27,12 +27,14 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Use the app's fixed signing key (so new versions install over old ones)
+      - name: Load the app's fixed signing key (so new versions install over old ones)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          mkdir -p ~/.android
-          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore; else echo "::warning::No ANDROID_KEYSTORE_B64 secret: this APK gets a one-off key and will not install over a previous version."; fi
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::The ANDROID_KEYSTORE_B64 secret is missing."; exit 1; fi
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$HOME/pocket.keystore"
+          keytool -list -keystore "$HOME/pocket.keystore" -storepass android -alias androiddebugkey > /dev/null \
+            || { echo "::error::The ANDROID_KEYSTORE_B64 secret is not a valid keystore."; exit 1; }
 
       - name: Create Android project
         run: |
@@ -40,6 +42,20 @@ jobs:
           npx capacitor-assets generate --android --iconBackgroundColor '#ff8fa3' --iconBackgroundColorDark '#ff8fa3' --splashBackgroundColor '#1a0f1f' --splashBackgroundColorDark '#1a0f1f'
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
           npx cap sync android
+          cat >> android/app/build.gradle <<GRADLE
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("$HOME/pocket.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+              buildTypes { debug { signingConfig signingConfigs.debug } }
+          }
+          GRADLE
 
       - name: Build APK
         working-directory: android
@@ -47,6 +63,12 @@ jobs:
 
       - name: Name the APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk PocketSavings-1.0.${{ github.run_number }}.apk
+
+      - name: Check the APK is signed with the app's key
+        run: |
+          keytool -printcert -jarfile PocketSavings-1.0.${{ github.run_number }}.apk | tee cert.txt
+          grep -q "C2:D5:95:C4:D7:D9:DF:0B:ED:C5:C3:65:72:1B:5D:B9:8D:EE:30:B0:CB:F4:CD:B8:EF:DD:E0:7D:6F:2D:92:E2" cert.txt \
+            || { echo "::error::APK is not signed with the app's fixed key."; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
