@@ -230,8 +230,9 @@ function capacity() { // average (in − out) over the last 3 complete months th
 const PLACES = {
   bank: { n: 'Islamic digital bank', eg: 'KAF Digital Bank or AEON Bank (both fully Islamic)', ret: 'KAF: 5% on the first RM2,000, 3% above', asof: 'AEON Savings Pot 3% promo to 28 Feb 2027; rates seen Dec 2026', use: 'Emergency fund',
     access: 'Instant, any time', safe: 'Protected by PIDM up to RM250,000 per bank', sh: 'Islamic bank (hibah / profit, no interest)', when: 'On payday, first thing. Use a separate account with no debit card so it is not spent by accident.', src: 'https://www.pidm.gov.my/' },
-  mmf: { n: 'Versa Cash-i', eg: 'Versa app (Shariah money market fund managed by AHAM)', ret: '3.23% a year after fees', asof: 'base net return for Oct 2026', use: 'Goals up to 5 years away: car, umrah, wedding, house deposit',
-    access: 'Usually back in your bank the same or next working day', safe: 'Low risk, but not guaranteed and not PIDM-protected', sh: 'Shariah-compliant fund', when: 'On payday. Returns build daily, so any day works.', src: 'https://versa.com.my/' },
+  mmf: { n: 'Versa Cash-i', card: 'Islamic money market fund', eg: 'Versa Cash-i (Versa app), or Moomoo Cash Plus choosing only Maybank Retail Money Market-I or Eastspring Islamic Income', ret: 'Versa Cash-i: 3.23% a year after fees', asof: 'Oct 2026; Moomoo shows each fund\'s 7-day yield in the app', use: 'Goals up to 5 years away: car, umrah, wedding, house deposit',
+    access: 'Usually back in your bank the same or next working day', safe: 'Low risk, but not guaranteed and not PIDM-protected', sh: 'Versa Cash-i is fully Shariah. On Moomoo, pick an Islamic fund: its United Money Market Fund is conventional', when: 'On payday. Returns build daily, so any day works.', src: 'https://versa.com.my/' },
+  moomoo: { n: 'Moomoo Cash Plus (Islamic fund)', eg: 'Moomoo app → Cash Plus → Maybank Retail Money Market-I or Eastspring Investments Islamic Income', ret: '', asof: '', use: 'Goals up to 5 years away', access: 'Redeem any time', safe: 'Low risk, but not guaranteed and not PIDM-protected', sh: 'Only the two Islamic funds are Shariah-compliant', when: 'On payday. Returns build daily.', src: 'https://www.moomoo.com/my/invest/cash-plus' },
   th: { n: 'Tabung Haji', eg: 'THiJARI app or any TH counter', ret: '3.5% hibah for 2025', asof: 'declared Mar 2026; 3.25% for 2024', use: 'Haji (and umrah)',
     access: 'You can withdraw, but keep enough for your haji', safe: 'Deposits guaranteed by the Government of Malaysia', sh: 'Fully Shariah', when: 'Before the 1st of the month: hibah uses your lowest balance in each month. Register for haji early, the queue is many years long.', src: 'https://www.tabunghaji.gov.my/' },
   epf: { n: 'EPF Simpanan Shariah top-up', eg: 'KWSP i-Akaun: i-Simpan, or i-Saraan if self-employed', ret: '6.15% for 2025', asof: 'declared 28 Feb 2026', use: 'Retirement',
@@ -245,7 +246,7 @@ const PLACES = {
   other: { n: 'Other', eg: '', ret: '', asof: '', use: '', access: '', safe: '', sh: '', when: 'On payday.', src: '' }
 };
 const PICKS = ['bank', 'mmf', 'th', 'epf', 'wahed'];
-const LINE_WHERE = ['bank', 'mmf', 'th', 'epf', 'wahed', 'zakat', 'asb', 'other'];
+const LINE_WHERE = ['bank', 'mmf', 'moomoo', 'th', 'epf', 'wahed', 'zakat', 'asb', 'other'];
 const G = () => (S.set.guide = S.set.guide || { exp: '', day: 25, efSaved: '' });
 function whereOf(g) {
   if (g.where && PLACES[g.where]) return g.where;
@@ -328,7 +329,7 @@ function applyPlan(lines) {
   toast(lines.length + ' payday reminder' + (lines.length > 1 ? 's' : '') + ' set: see Reminders');
 }
 function guideOut() {
-  const sugg = suggest(), mine = S.set.payplan, places = PICKS.map((k, i) => { const p = PLACES[k]; return `<div class="item place"><h4><span class="num">${i + 1}</span>${esc(p.n)}</h4>
+  const sugg = suggest(), mine = S.set.payplan, places = PICKS.map((k, i) => { const p = PLACES[k]; return `<div class="item place"><h4><span class="num">${i + 1}</span>${esc(p.card || p.n)}</h4>
     <div><span class="ret">${esc(p.ret)}</span> <span class="muted small">${esc(p.asof)}</span></div>
     <dl><dt>Best for</dt><dd>${esc(p.use)}</dd><dt>Where</dt><dd>${esc(p.eg)}</dd><dt>Access</dt><dd>${esc(p.access)}</dd><dt>Safety</dt><dd>${esc(p.safe)}</dd><dt>Shariah</dt><dd>${esc(p.sh)}</dd><dt>When to add</dt><dd>${esc(p.when)}</dd></dl>
     <a class="small" href="${esc(p.src)}" target="_blank" rel="noopener">Official site</a></div>`; }).join('');
@@ -345,7 +346,7 @@ function guideOut() {
   return `${planBlock}
   <h3>5 best Shariah places for your savings</h3>
   <div class="list">${places}</div>
-  <p class="muted small">Only Shariah-compliant options are suggested. Not included: Boost Bank, GXBank and Ryt Bank (conventional banks); ASB (ruled harus by the National Fatwa Council but not on the Securities Commission's Shariah list), which you can still choose yourself when editing. Returns are the latest declared or advertised as of 22 Dec 2026; they change and are not promised. Check each official site before moving money.</p>
+  <p class="muted small">Only Shariah-compliant options are suggested. Not included: Boost Bank, GXBank and Ryt Bank (conventional banks); Moomoo's United Money Market Fund (conventional); ASB (ruled harus by the National Fatwa Council but not on the Securities Commission's Shariah list), which you can still choose yourself when editing. Returns are the latest declared or advertised as of 22 Dec 2026; they change and are not promised. Check each official site before moving money.</p>
   <h3>Your year at a glance</h3>
   <div class="tile"><table class="pay">
     <tr><td><b>Every payday</b><span class="muted">Move money to each pot. Tabung Haji before the 1st.</span></td><td></td></tr>
