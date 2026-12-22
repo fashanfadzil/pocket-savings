@@ -23,10 +23,10 @@ const saveProfiles = l => store.set(PK, l);
 
 // Figures from Zakat MAINPP (zakat.mainpp.gov.my), checked 21 Dec 2026. All editable in Zakat settings.
 const ZDEF = { gold: '', nisab: 33890, nisabYear: 2026, self: 9000, spouse: 3000, child: 1000, epf: 11, uruf: 250, f1: 10, f2: 15, f3: 25 };
-const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
+const blank = () => ({ goals: {}, tx: {}, rem: {}, zin: {}, inc: {}, set: { cur: 'MYR', budget: 0, z: { ...ZDEF } } });
 let S = null, prof = null;
-function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; }
-function persist() { if (prof) store.set(DK(prof.id), { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, set: S.set }); }
+function load(p) { prof = p; const d = store.get(DK(p.id), null) || blank(); S = { ...blank(), ...d }; S.set = { ...blank().set, ...d.set }; S.set.z = { ...ZDEF, ...(d.set && d.set.z) }; S.inc = S.inc || {}; const op = S.set.guide && +S.set.guide.pay; if (op && !Object.keys(S.inc).length) S.inc.salary = { id: 'salary', name: 'Salary', amt: op, freq: 'monthly', year: today().slice(0, 4) }; }
+function persist() { if (prof) store.set(DK(prof.id), { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, set: S.set }); }
 function put(k, id, obj) { S[k][id] = obj; persist(); render(); if (k === 'rem') scheduleNotifs(); }
 function del(k, id) { delete S[k][id]; persist(); render(); if (k === 'rem') scheduleNotifs(); }
 
@@ -117,7 +117,7 @@ $('fPin').onsubmit = async e => {
 };
 function confirmBox(title, text, ok) { $('cfTitle').textContent = title; $('cfText').textContent = text; $('cfOk').onclick = () => { $('dConfirm').close(); ok(); }; $('dConfirm').showModal(); }
 
-const backupText = () => JSON.stringify({ app: 'pocket-savings', v: 1, name: prof.name, saved: new Date().toISOString(), data: { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, set: S.set } });
+const backupText = () => JSON.stringify({ app: 'pocket-savings', v: 1, name: prof.name, saved: new Date().toISOString(), data: { goals: S.goals, tx: S.tx, rem: S.rem, zin: S.zin, inc: S.inc, set: S.set } });
 $('bDown').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([backupText()], { type: 'application/json' })); a.download = 'pocket-savings-' + prof.name.replace(/\W+/g, '_') + '-' + today() + '.json'; document.body.append(a); a.click(); a.remove(); $('bMsg').textContent = 'Backup file saved to your downloads.'; };
 $('bCopy').onclick = async () => { try { await navigator.clipboard.writeText(backupText()); $('bMsg').textContent = 'Copied. Paste it into a note or send it to yourself.'; } catch (e) { $('bText').value = backupText(); $('bText').select(); $('bMsg').textContent = 'Copy blocked: the backup is in the box above, select and copy it.'; } };
 function restore(txt) {
@@ -212,108 +212,181 @@ function capacity() { // average (in − out) over the last 3 complete months th
 }
 
 
-/* ---------- savings guide: where to keep money, payday plan ---------- */
+/* ---------- savings guide: income, Shariah places, payday plan ---------- */
 // Figures checked 22 Dec 2026. Past returns are not promises: rates change every year.
 const PLACES = {
-  bank: { n: 'Digital bank savings', eg: 'Boost Bank, GXBank, or AEON Bank (Islamic)', ret: 'About 3% a year', asof: 'rates seen Dec 2026, interest paid daily', use: 'Emergency fund',
-    access: 'Instant, any time', safe: 'Protected by PIDM up to RM250,000 per bank', sh: 'Pick an Islamic account (e.g. AEON Bank) for Shariah', when: 'On payday, first thing. Keep it in a separate account with no debit card, so it is not spent by accident.', src: 'https://www.pidm.gov.my/' },
-  mmf: { n: 'Money market fund', eg: 'Versa Cash-i (Shariah) or Moomoo Cash Plus', ret: 'About 3.2% to 3.7% a year', asof: 'varies daily, 2026', use: 'Goals 1 to 3 years away: car, umrah, wedding',
-    access: 'Usually back in your bank in 1 working day', safe: 'Low risk but not guaranteed and not PIDM-protected', sh: 'Versa Cash-i is Shariah; check before choosing other funds', when: 'On payday. Returns build daily, so any day works.', src: 'https://versa.com.my/' },
-  asb: { n: 'ASB', eg: 'myASNB app or any Maybank / ASNB agent', ret: '6.00 sen per unit for 2026', asof: 'declared 17 Dec 2026; 5.75 sen for 2025', use: 'Goals 3+ years away: house deposit, car, education',
-    access: 'Sell back any time at RM1 per unit', safe: 'Fixed price of RM1 per unit; payout depends on PNB\'s results each year', sh: 'Ask ASNB or your state mufti if you need a Shariah ruling', when: 'Before the 1st of the month. ASB pays on your lowest balance in each month, so money added on the 28th only starts counting next month.', src: 'https://www.asnb.com.my/' },
-  asm: { n: 'ASM fixed-price funds', eg: 'ASM, ASM 2, ASM 3 via myASNB', ret: 'Check ASNB for this year\'s rate', asof: 'for non-Bumiputera; ASB is for Bumiputera only', use: 'Goals 3+ years away: house deposit, car, education',
-    access: 'Sell back any time at RM1 per unit (subject to unit availability when buying)', safe: 'Fixed price of RM1 per unit; payout not guaranteed', sh: 'Check each fund\'s Shariah status with ASNB', when: 'Before the 1st of the month, like ASB.', src: 'https://www.asnb.com.my/' },
+  bank: { n: 'Islamic digital bank', eg: 'KAF Digital Bank or AEON Bank (both fully Islamic)', ret: 'KAF: 5% on the first RM2,000, 3% above', asof: 'AEON Savings Pot 3% promo to 28 Feb 2027; rates seen Dec 2026', use: 'Emergency fund',
+    access: 'Instant, any time', safe: 'Protected by PIDM up to RM250,000 per bank', sh: 'Islamic bank (hibah / profit, no interest)', when: 'On payday, first thing. Use a separate account with no debit card so it is not spent by accident.', src: 'https://www.pidm.gov.my/' },
+  mmf: { n: 'Versa Cash-i', eg: 'Versa app (Shariah money market fund managed by AHAM)', ret: '3.23% a year after fees', asof: 'base net return for Oct 2026', use: 'Goals up to 5 years away: car, umrah, wedding, house deposit',
+    access: 'Usually back in your bank the same or next working day', safe: 'Low risk, but not guaranteed and not PIDM-protected', sh: 'Shariah-compliant fund', when: 'On payday. Returns build daily, so any day works.', src: 'https://versa.com.my/' },
   th: { n: 'Tabung Haji', eg: 'THiJARI app or any TH counter', ret: '3.5% hibah for 2025', asof: 'declared Mar 2026; 3.25% for 2024', use: 'Haji (and umrah)',
-    access: 'You can withdraw, but keep enough for your haji', safe: 'Deposits guaranteed by the Government of Malaysia', sh: 'Fully Shariah', when: 'Before the 1st of the month. Hibah uses your lowest balance in each month. Register for haji early: the queue is many years long.', src: 'https://www.tabunghaji.gov.my/' },
-  epf: { n: 'EPF voluntary top-up', eg: 'KWSP i-Akaun: i-Simpan, or i-Saraan if self-employed', ret: '6.15% for 2025', asof: 'declared 28 Feb 2026, Simpanan Shariah and conventional', use: 'Retirement',
-    access: 'Most of it is locked until age 55', safe: 'Government-backed, with a legal minimum dividend of 2.5%', sh: 'Choose Simpanan Shariah in i-Akaun', when: 'Any day. Up to RM100,000 a year in total. Self-employed: i-Saraan adds a 20% government top-up, up to RM500 a year.', src: 'https://www.kwsp.gov.my/' },
+    access: 'You can withdraw, but keep enough for your haji', safe: 'Deposits guaranteed by the Government of Malaysia', sh: 'Fully Shariah', when: 'Before the 1st of the month: hibah uses your lowest balance in each month. Register for haji early, the queue is many years long.', src: 'https://www.tabunghaji.gov.my/' },
+  epf: { n: 'EPF Simpanan Shariah top-up', eg: 'KWSP i-Akaun: i-Simpan, or i-Saraan if self-employed', ret: '6.15% for 2025', asof: 'declared 28 Feb 2026', use: 'Retirement',
+    access: 'Most of it is locked until age 55', safe: 'Government-backed, with a legal minimum dividend of 2.5%', sh: 'Choose Simpanan Shariah in i-Akaun (one-time switch)', when: 'Any day. Up to RM100,000 a year in total. Self-employed: i-Saraan adds a 20% government top-up, up to RM500 a year.', src: 'https://www.kwsp.gov.my/' },
+  wahed: { n: 'Wahed Invest', eg: 'Wahed app: Shariah portfolios of global sukuk, stocks and gold', ret: 'Varies with markets', asof: 'can go down in a bad year', use: 'Goals 5+ years away, education, extra retirement',
+    access: 'Sell any time; money back in a few working days', safe: 'Investment risk: value goes up and down. Only for money you will not need for 5+ years', sh: 'Every portfolio is Shariah-screened', when: 'On payday, the same amount every month (this smooths out market ups and downs).', src: 'https://www.wahed.com/my' },
+  asb: { n: 'ASB', eg: 'myASNB app', ret: '6.00 sen per unit for 2026', asof: '5.85 sen net in Class B, where ASNB pays your zakat', use: 'Your own choice', access: 'Sell back any time at RM1 per unit', safe: 'Fixed price of RM1 per unit; payout not guaranteed',
+    sh: 'Ruled harus by the National Fatwa Council (2008) but not on the Securities Commission\'s Shariah list, so not suggested here', when: 'Before the 1st of the month (lowest monthly balance).', src: 'https://www.asnb.com.my/' },
+  asm: { n: 'ASM', eg: 'myASNB app', ret: '', asof: '', use: 'Your own choice', access: '', safe: '', sh: 'Not on the Shariah list', when: 'Before the 1st of the month.', src: 'https://www.asnb.com.my/' },
+  zakat: { n: 'Zakat MAINPP', eg: 'Skim Sakinah salary deduction, or online at zakat.mainpp.gov.my', ret: '', asof: '', use: 'Zakat pendapatan', access: '', safe: '', sh: '', when: 'Monthly by salary deduction (Skim Sakinah) or online.', src: 'https://zakat.mainpp.gov.my/' },
   other: { n: 'Other', eg: '', ret: '', asof: '', use: '', access: '', safe: '', sh: '', when: 'On payday.', src: '' }
 };
-const G = () => (S.set.guide = S.set.guide || { pay: '', exp: '', day: 25, bumi: true, efSaved: '' });
-const placeKey = k => k === 'asb' && !G().bumi ? 'asm' : k;
+const PICKS = ['bank', 'mmf', 'th', 'epf', 'wahed'];
+const LINE_WHERE = ['bank', 'mmf', 'th', 'epf', 'wahed', 'zakat', 'asb', 'other'];
+const G = () => (S.set.guide = S.set.guide || { exp: '', day: 25, efSaved: '' });
 function whereOf(g) {
-  if (g.where) return placeKey(g.where);
+  if (g.where && PLACES[g.where]) return g.where;
   const k = g.kind || 'other';
   if (k === 'emergency') return 'bank';
   if (k === 'haji' || k === 'umrah') return 'th';
   if (k === 'retire') return 'epf';
   const months = g.by ? mi(pd(g.by)) - mi(new Date()) : 99;
-  return months <= 36 ? 'mmf' : placeKey('asb');
+  return months <= 60 ? 'mmf' : 'wahed';
 }
 function nextPayday() { const d = new Date(), day = Math.min(28, Math.max(1, +G().day || 25)); let t = new Date(d.getFullYear(), d.getMonth(), day); if (ds(t) < today()) t = new Date(d.getFullYear(), d.getMonth() + 1, day); return ds(t); }
-function payRows() {
-  return Object.values(S.goals).filter(g => g.by && g.saved < g.target && daysTo(g.by) >= 0).map(g => ({ g, k: whereOf(g), amt: Math.ceil(need(g)) })).filter(r => r.amt > 0).sort((a, b) => b.amt - a.amt);
+const r10 = n => Math.max(0, Math.ceil(n / 10) * 10);
+
+/* income sources */
+const FREQS = { monthly: 'Every month', yearly: 'Once a year', once: 'One-off this year' };
+function incomeTotals() {
+  const y = +today().slice(0, 4), src = Object.values(S.inc || {}).filter(s => s.freq !== 'once' || +s.year === y);
+  const monthly = src.filter(s => s.freq === 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
+  const yearlyOnly = src.filter(s => s.freq !== 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
+  const ins = Object.values(S.tx).filter(t => t.kind === 'in');
+  return { monthly, yearlyOnly, yearly: monthly * 12 + yearlyOnly, gotMonth: sum(ins.filter(t => t.date.startsWith(today().slice(0, 7))), 'in'), gotYear: sum(ins.filter(t => t.date.startsWith(String(y))), 'in'), n: src.length };
 }
-function guideHtml() {
-  const gd = G(), pay = +gd.pay || 0, exp = +gd.exp || 0, rows = payRows(), total = rows.reduce((a, r) => a + r.amt, 0), left = pay - exp - total;
-  const hasEF = Object.values(S.goals).some(g => g.kind === 'emergency');
-  const order = ['bank', 'mmf', placeKey('asb'), 'th', 'epf'];
-  const places = order.map((k, i) => { const p = PLACES[k]; return `<div class="item place"><h4><span class="num">${i + 1}</span>${esc(p.n)}</h4>
+function incomeHtml() {
+  const list = Object.values(S.inc || {}).sort((a, b) => (b.amt || 0) - (a.amt || 0)), t = incomeTotals();
+  return `<div class="tile">
+    ${list.length ? `<table class="pay">${list.map(s => `<tr><td><b>${esc(s.name)}</b><span class="muted">${esc(FREQS[s.freq] || '')}${s.freq === 'once' ? ' (' + esc(s.year) + ')' : ''} · <button class="link" data-ei="${esc(s.id)}">Edit</button> · <button class="link" data-di="${esc(s.id)}">Delete</button></span></td><td>${money(s.amt, 0)}</td></tr>`).join('')}</table>`
+    : '<p class="muted">Add your salary first, then any other money that comes in: side income, rental, allowance, bonus.</p>'}
+    <div class="btns start"><button class="pri" id="addInc">Add income</button></div></div>
+  ${list.length ? `<div class="split"><div class="tile"><span>Monthly income</span><b>${money(t.monthly, 0)}</b><span class="small">Received this month: ${money(t.gotMonth, 0)}</span></div>
+    <div class="tile"><span>Yearly income</span><b>${money(t.yearly, 0)}</b><span class="small">Received in ${today().slice(0, 4)}: ${money(t.gotYear, 0)}</span></div></div>
+    <p class="muted small">"Received" counts money you log as Received in the Spending tab.</p>` : ''}`;
+}
+
+/* suggestion */
+function suggest() {
+  const t = incomeTotals(), I = t.monthly, E = +G().exp || 0, A = I - E, lines = [], goals = Object.values(S.goals);
+  if (!I || !E) return { lines, A, I, E };
+  const zi = zCalc('income', { ...(S.zin.income || {}), monthly: I, other: t.yearlyOnly });
+  if (zi.due > 0) lines.push({ id: 'zakat', name: 'Zakat pendapatan', where: 'zakat', amt: Math.ceil(zi.due / 12), goal: '', fixed: 1 });
+  const ef = goals.find(g => g.kind === 'emergency');
+  if (ef) { if (ef.saved < ef.target) lines.push({ id: 'g' + ef.id, name: ef.name, where: whereOf(ef), amt: r10(ef.by ? need(ef) : (ef.target - ef.saved) / 24), goal: ef.id }); }
+  else { const target = E * 6, left = Math.max(0, target - (+G().efSaved || 0)); if (left) lines.push({ id: 'ef', name: 'Emergency fund', where: 'bank', amt: r10(Math.min(Math.max(left / 24, A * 0.3), left / 6)), goal: 'new-ef', target }); }
+  goals.filter(g => g.kind !== 'emergency' && g.by && g.saved < g.target && daysTo(g.by) >= 0).forEach(g => { const n = need(g); if (n > 0) lines.push({ id: 'g' + g.id, name: g.name, where: whereOf(g), amt: r10(n), goal: g.id }); });
+  if (!goals.some(g => g.kind === 'haji' || g.kind === 'umrah')) lines.push({ id: 'haji', name: 'Haji savings', where: 'th', amt: r10(A * 0.1), goal: '', opt: 1 });
+  if (!goals.some(g => g.kind === 'retire')) lines.push({ id: 'retire', name: 'Retirement top-up', where: 'epf', amt: r10(A * 0.1), goal: '', opt: 1 });
+  const B = A - Math.round(I * 0.05); // keep about 5% of income as a buffer
+  let total = lines.reduce((a, l) => a + l.amt, 0);
+  if (total > B) { const opt = lines.filter(l => l.opt), over = total - B, optSum = opt.reduce((a, l) => a + l.amt, 0); opt.forEach(l => l.amt = optSum ? Math.max(0, Math.floor((l.amt - over * l.amt / optSum) / 10) * 10) : 0); }
+  total = lines.reduce((a, l) => a + l.amt, 0);
+  if (A - total > I * 0.1) lines.push({ id: 'invest', name: 'Long-term investing', where: 'wahed', amt: Math.floor((A - total) * 0.5 / 10) * 10, goal: '', opt: 1 });
+  return { lines: lines.filter(l => l.amt > 0), A, I, E };
+}
+let ppDraft = null; // lines being edited
+function planTable(lines, sugg) {
+  const total = lines.reduce((a, l) => a + (+l.amt || 0), 0), A = sugg.A;
+  return `<table class="pay">${lines.map(l => `<tr><td><b>${esc(l.name)}</b><span class="muted">→ ${esc(PLACES[l.where] ? PLACES[l.where].n : l.where)} · ${esc((PLACES[l.where] || PLACES.other).when.split('. ')[0])}</span></td><td>${money(l.amt, 0)}</td></tr>`).join('')}
+    <tr><td><b>Total each payday</b></td><td>${money(total, 0)}</td></tr></table>
+    ${sugg.I ? `<p class="${A - total < 0 ? 'warn' : 'muted'} small">${A - total < 0 ? 'That is ' + money(total - A, 0) + ' more than you have after spending. Push a plan\'s target date later or lower an amount.' : 'Income ' + money(sugg.I, 0) + ' − spending ' + money(sugg.E, 0) + ' − saving ' + money(total, 0) + ' = ' + money(A - total, 0) + ' left as a buffer.'}</p>` : ''}`;
+}
+function planEditor() {
+  const goalOpts = sel => '<option value="">No plan</option>' + Object.values(S.goals).map(g => `<option value="${esc(g.id)}"${sel === g.id ? ' selected' : ''}>${esc(g.name)}</option>`).join('') + (sel === 'new-ef' ? '<option value="new-ef" selected>New: Emergency fund</option>' : '');
+  return `<div class="list" id="ppEdit">${ppDraft.map((l, i) => `<div class="item" data-i="${i}">
+    <label>Name<input data-f="name" value="${esc(l.name)}" maxlength="40"></label>
+    <div class="split"><label>Amount each payday<input data-f="amt" type="number" inputmode="decimal" min="0" step="10" value="${esc(l.amt)}"></label>
+    <label>Keep it in<select data-f="where">${LINE_WHERE.map(k => `<option value="${k}"${l.where === k ? ' selected' : ''}>${esc(PLACES[k].n)}</option>`).join('')}</select></label></div>
+    <label>Adds to plan<select data-f="goal">${goalOpts(l.goal)}</select></label>
+    <div class="acts"><button class="ghost" data-rm="${i}">Remove</button></div></div>`).join('')}</div>
+    <div class="btns start"><button id="ppAdd">Add a line</button><button class="pri" id="ppSave">Use my plan</button><button class="ghost" id="ppCancel">Cancel</button></div>`;
+}
+function applyPlan(lines) {
+  lines = lines.map(l => ({ ...l, amt: r2(+l.amt || 0) })).filter(l => l.amt > 0 && l.name.trim());
+  for (const l of lines) if (l.goal === 'new-ef') {
+    const E = +G().exp || 0, target = l.target || E * 6, saved = +G().efSaved || 0, months = Math.min(60, Math.max(3, Math.ceil((target - saved) / l.amt))), by = new Date(); by.setMonth(by.getMonth() + months);
+    const id = uid(); S.goals[id] = { id, kind: 'emergency', name: l.name, target, saved, start: today(), by: ds(by), where: l.where, ts: Date.now() }; l.goal = id;
+  }
+  const keep = new Set(lines.map(l => 'pp-' + l.id)), date = nextPayday();
+  for (const id of Object.keys(S.rem)) if ((id.startsWith('pp-') || id.startsWith('pay-')) && !keep.has(id)) delete S.rem[id];
+  for (const l of lines) { const id = 'pp-' + l.id, old = S.rem[id]; S.rem[id] = { id, name: l.name + ' → ' + (PLACES[l.where] || PLACES.other).n, amt: l.amt, date: old ? old.date : date, freq: 'monthly', goal: S.goals[l.goal] ? l.goal : '' }; }
+  S.set.payplan = { lines: lines.map(({ id, name, where, amt, goal }) => ({ id, name, where, amt, goal })), saved: today() };
+  ppDraft = null; persist(); render(); scheduleNotifs();
+  toast(lines.length + ' payday reminder' + (lines.length > 1 ? 's' : '') + ' set: see Reminders');
+}
+function guideOut() {
+  const sugg = suggest(), mine = S.set.payplan, places = PICKS.map((k, i) => { const p = PLACES[k]; return `<div class="item place"><h4><span class="num">${i + 1}</span>${esc(p.n)}</h4>
     <div><span class="ret">${esc(p.ret)}</span> <span class="muted small">${esc(p.asof)}</span></div>
     <dl><dt>Best for</dt><dd>${esc(p.use)}</dd><dt>Where</dt><dd>${esc(p.eg)}</dd><dt>Access</dt><dd>${esc(p.access)}</dd><dt>Safety</dt><dd>${esc(p.safe)}</dd><dt>Shariah</dt><dd>${esc(p.sh)}</dd><dt>When to add</dt><dd>${esc(p.when)}</dd></dl>
     <a class="small" href="${esc(p.src)}" target="_blank" rel="noopener">Official site</a></div>`; }).join('');
-  return `<p class="muted">A simple setup many Malaysians use: your salary lands in one account, then on payday you move money out to each pot before you start spending.</p>
+  let planBlock;
+  if (ppDraft) planBlock = `<h3>Edit your payday plan</h3>${planEditor()}`;
+  else if (mine && mine.lines.length) planBlock = `<h3>Your payday plan</h3><div class="tile">${planTable(mine.lines, sugg)}
+    <div class="btns start"><button id="ppEditBtn">Edit</button><button class="ghost" id="ppNew">Get a new suggestion</button></div>
+    <p class="muted small">Saved ${esc(mon(pd(mine.saved), { day: 'numeric', month: 'short', year: 'numeric' }))}. Reminders go off each payday (next ${esc(mon(pd(nextPayday()), { day: 'numeric', month: 'short' }))}). Tick "Saved it" after each transfer and the linked plan updates.</p></div>`;
+  else if (!sugg.I) planBlock = `<h3>Suggested payday plan</h3><div class="empty">Add your monthly income above to get a suggestion.</div>`;
+  else if (!sugg.E) planBlock = `<h3>Suggested payday plan</h3><div class="empty">Enter how much you spend a month above to get a suggestion.</div>`;
+  else planBlock = `<h3>Suggested payday plan</h3><div class="tile">${planTable(sugg.lines, sugg)}
+    <p class="muted small">How it's worked out: zakat first, then an emergency fund of 6 months' spending, then what each of your plans needs to hit its date, then, if there's room, about 10% of what's left each for haji and retirement, and half of any extra into long-term investing. About 5% of income stays as a buffer.</p>
+    <div class="btns start"><button class="pri" id="ppAccept">Accept suggestion</button><button id="ppOwn">Change it to my own</button></div></div>`;
+  return `${planBlock}
+  <h3>5 best Shariah places for your savings</h3>
+  <div class="list">${places}</div>
+  <p class="muted small">Only Shariah-compliant options are suggested. Not included: Boost Bank, GXBank and Ryt Bank (conventional banks); ASB (ruled harus by the National Fatwa Council but not on the Securities Commission's Shariah list), which you can still choose yourself when editing. Returns are the latest declared or advertised as of 22 Dec 2026; they change and are not promised. Check each official site before moving money.</p>
+  <h3>Your year at a glance</h3>
+  <div class="tile"><table class="pay">
+    <tr><td><b>Every payday</b><span class="muted">Move money to each pot. Tabung Haji before the 1st.</span></td><td></td></tr>
+    <tr><td><b>Feb to Mar</b><span class="muted">EPF dividend and Tabung Haji hibah announced. Pay last year's zakat if not done.</span></td><td></td></tr>
+    <tr><td><b>Ramadan</b><span class="muted">Zakat fitrah. Many also pay zakat on savings now.</span></td><td></td></tr>
+    <tr><td><b>December</b><span class="muted">Last chance for this year's EPF top-up. Review this plan for next year.</span></td><td></td></tr>
+  </table></div>`;
+}
+function guideHtml() {
+  const gd = G(), hasEF = Object.values(S.goals).some(g => g.kind === 'emergency');
+  return `<p class="muted">Your salary lands in one account. On payday, move money out to each pot before you start spending.</p>
   <div class="flow" aria-label="Salary goes to spending, emergency fund and goals"><div class="src">Salary account</div><div class="arrow">↓ on payday ↓</div>
-  <div class="to"><div><b>1. Spending</b>Bills, food, transport. Your normal bank.</div><div><b>2. Emergency</b>3 to 6 months of expenses. Digital bank.</div><div><b>3. Goals</b>Car, house, haji, retirement. ASB, TH, EPF…</div></div></div>
-
-  <h3>Your payday plan</h3>
+  <div class="to"><div><b>1. Spending</b>Bills, food, transport. Your normal bank.</div><div><b>2. Emergency</b>6 months of spending. Islamic digital bank.</div><div><b>3. Goals</b>Haji, car, house, retirement.</div></div></div>
+  <h3>Your income</h3>
+  <div id="incBox">${incomeHtml()}</div>
+  <h3>Your spending &amp; payday</h3>
   <form id="fGuide" class="tile">
-    <div class="split"><label>Take-home pay per month<input id="gdPay" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.pay)}"></label><label>Spending per month<input id="gdExp" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.exp)}"></label></div>
-    <div class="split"><label>Payday (day of month)<input id="gdDay" type="number" inputmode="numeric" min="1" max="31" value="${esc(gd.day)}"></label>
-    <label>ASB eligibility<select id="gdBumi"><option value="1"${gd.bumi ? ' selected' : ''}>Bumiputera: use ASB</option><option value="0"${gd.bumi ? '' : ' selected'}>Not Bumiputera: use ASM</option></select></label></div>
-    <button type="button" id="gdFill">Fill in from what I've logged</button>
-    ${hasEF ? '' : `<label>Already saved for emergencies<input id="gdEF" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.efSaved)}"></label><button type="button" class="pri" id="gdEFBtn">Create my emergency fund plan (6 months of spending)</button>`}
+    <div class="split"><label>Spending per month<input id="gdExp" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.exp)}"></label>
+    <label>Payday (day of month)<input id="gdDay" type="number" inputmode="numeric" min="1" max="31" value="${esc(gd.day)}"></label></div>
+    ${hasEF ? '' : `<label>Already saved for emergencies<input id="gdEF" type="number" inputmode="decimal" min="0" step="1" value="${esc(gd.efSaved)}"></label>`}
+    <button type="button" id="gdFill">Fill spending from what I've logged</button>
   </form>
   <div id="gdOut">${guideOut()}</div>`;
 }
-function guideOut() {
-  const gd = G(), pay = +gd.pay || 0, exp = +gd.exp || 0, rows = payRows(), total = rows.reduce((a, r) => a + r.amt, 0), left = pay - exp - total;
-  const order = ['bank', 'mmf', placeKey('asb'), 'th', 'epf'];
-  const places = order.map((k, i) => { const p = PLACES[k]; return `<div class="item place"><h4><span class="num">${i + 1}</span>${esc(p.n)}</h4>
-    <div><span class="ret">${esc(p.ret)}</span> <span class="muted small">${esc(p.asof)}</span></div>
-    <dl><dt>Best for</dt><dd>${esc(p.use)}</dd><dt>Where</dt><dd>${esc(p.eg)}</dd><dt>Access</dt><dd>${esc(p.access)}</dd><dt>Safety</dt><dd>${esc(p.safe)}</dd><dt>Shariah</dt><dd>${esc(p.sh)}</dd><dt>When to add</dt><dd>${esc(p.when)}</dd></dl>
-    <a class="small" href="${esc(p.src)}" target="_blank" rel="noopener">Official site</a></div>`; }).join('');
-  return `<div class="tile" style="margin-top:10px">
-  ${rows.length ? `<table class="pay">${rows.map(r => `<tr><td><b>${esc(r.g.name)}</b><span class="muted">→ ${esc(PLACES[r.k].n)} · ${esc(PLACES[r.k].when.split('. ')[0])}</span></td><td>${money(r.amt, 0)}</td></tr>`).join('')}
-    <tr><td><b>Total to move each payday</b></td><td>${money(total, 0)}</td></tr></table>
-    ${pay ? `<p class="${left < 0 ? 'warn' : 'muted'} small">${left < 0 ? 'That is ' + money(-left, 0) + ' more than you have after spending. Push a target date later, or lower a target.' : 'After spending and saving you keep ' + money(left, 0) + ' a month. Extra can go to EPF (retirement) or your emergency fund.'}</p>` : '<p class="muted small">Enter your pay and spending to check you can afford it.</p>'}
-    <div class="btns start"><button class="pri" id="gdRem">Add payday reminders</button></div>
-    <p class="muted small">Makes one monthly reminder per plan on your payday (${esc(mon(pd(nextPayday()), { day: 'numeric', month: 'short' }))} next). Tick "Saved it" after each transfer and the plan updates. Running it again updates the same reminders.</p>`
-  : '<p class="muted">Add plans with target dates (or create the emergency fund plan above) and your payday plan appears here.</p>'}</div>
-
-  <h3>5 best places for your savings</h3>
-  <div class="list">${places}</div>
-  <p class="muted small">Returns shown are the latest declared or advertised as of 22 Dec 2026. They change every year and are not promised. Check each official site before you move money. If you are self-employed, also look at i-Saraan; for children's education, SSPN.</p>
-  <h3>Your year at a glance</h3>
-  <div class="tile"><table class="pay">
-    <tr><td><b>Every payday</b><span class="muted">Move money to each pot. ASB and Tabung Haji before the 1st.</span></td><td></td></tr>
-    <tr><td><b>1 January</b><span class="muted">ASB payout added to your account as new units.</span></td><td></td></tr>
-    <tr><td><b>Feb to Mar</b><span class="muted">EPF dividend and Tabung Haji hibah announced. Pay last year's zakat if not done.</span></td><td></td></tr>
-    <tr><td><b>Ramadan</b><span class="muted">Zakat fitrah. Many also pay zakat harta (savings, ASB, TH) now.</span></td><td></td></tr>
-    <tr><td><b>December</b><span class="muted">Last chance for this year's EPF voluntary top-up. ASB announces its payout.</span></td><td></td></tr>
-  </table></div>`;
-}
+function guideRefresh() { if ($('gdOut')) { $('gdOut').innerHTML = guideOut(); $('incBox').innerHTML = incomeHtml(); bindOut(); } }
 function bindGuide() {
   const f = $('fGuide'); if (!f) return;
-  f.addEventListener('input', e => { const g = G(), i = e.target; if (i.id === 'gdPay') g.pay = i.value === '' ? '' : +i.value; if (i.id === 'gdExp') g.exp = i.value === '' ? '' : +i.value; if (i.id === 'gdDay') g.day = +i.value || 25; if (i.id === 'gdEF') g.efSaved = i.value === '' ? '' : +i.value; persist(); });
-  f.addEventListener('change', e => { if (e.target.id === 'gdBumi') G().bumi = e.target.value === '1'; persist(); guideRefresh(); });
-  $('gdFill').onclick = () => { const now = new Date(), inc = [], out = []; for (let k = 1; k <= 3; k++) { const key = ds(new Date(now.getFullYear(), now.getMonth() - k, 1)).slice(0, 7), t = Object.values(S.tx).filter(x => x.date.startsWith(key) && x.cat !== 'Zakat'); if (t.length) { inc.push(sum(t, 'in')); out.push(sum(t, 'out')); } } if (!inc.length) return toast('Log a few months of income and spending first.'); const g = G(); g.pay = Math.round(inc.reduce((a, b) => a + b) / inc.length); g.exp = Math.round(out.reduce((a, b) => a + b) / out.length); persist(); render(); toast('Averaged your last ' + inc.length + ' month' + (inc.length > 1 ? 's' : '')); };
-  const ef = $('gdEFBtn'); if (ef) ef.onclick = () => {
-    const g = G(), exp = +g.exp || 0; if (!exp) return toast('Enter your spending per month first.');
-    const target = exp * 6, saved = +g.efSaved || 0, perMonth = Math.max(100, Math.round((+g.pay || exp) * 0.1)), months = Math.min(36, Math.max(6, Math.ceil((target - saved) / perMonth)));
-    const by = new Date(); by.setMonth(by.getMonth() + months); const id = uid();
-    put('goals', id, { id, kind: 'emergency', name: 'Emergency fund', target, saved, start: today(), by: ds(by), where: 'bank', ts: Date.now() });
-    toast('Emergency fund plan: ' + money(target, 0) + ' by ' + mon(by, { month: 'short', year: 'numeric' }));
-  };
+  f.addEventListener('input', e => { const g = G(), i = e.target; if (i.id === 'gdExp') g.exp = i.value === '' ? '' : +i.value; if (i.id === 'gdDay') g.day = +i.value || 25; if (i.id === 'gdEF') g.efSaved = i.value === '' ? '' : +i.value; persist(); });
+  f.addEventListener('change', () => { if (!ppDraft) guideRefresh(); });
+  $('gdFill').onclick = () => { const now = new Date(), out = []; for (let k = 1; k <= 3; k++) { const key = ds(new Date(now.getFullYear(), now.getMonth() - k, 1)).slice(0, 7), t = Object.values(S.tx).filter(x => x.date.startsWith(key) && x.cat !== 'Zakat'); if (t.length) out.push(sum(t, 'out')); } if (!out.length) return toast('Log a few months of spending first.'); G().exp = Math.round(out.reduce((a, b) => a + b) / out.length); persist(); render(); toast('Averaged your last ' + out.length + ' month' + (out.length > 1 ? 's' : '')); };
   bindOut();
 }
-function guideRefresh() { if ($('gdOut')) { $('gdOut').innerHTML = guideOut(); bindOut(); } }
 function bindOut() {
-  const rb = $('gdRem'); if (rb) rb.onclick = () => {
-    const date = nextPayday(), rows = payRows(); let n = 0;
-    for (const r of rows) { const id = 'pay-' + r.g.id; S.rem[id] = { id, name: r.g.name + ' → ' + PLACES[r.k].n, amt: r.amt, date: S.rem[id] ? S.rem[id].date : date, freq: 'monthly', goal: r.g.id }; n++; }
-    persist(); render(); scheduleNotifs(); toast(n + ' payday reminder' + (n > 1 ? 's' : '') + ' set: see Reminders');
-  };
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  on('addInc', () => openInc());
+  on('ppAccept', () => applyPlan(suggest().lines));
+  on('ppOwn', () => { ppDraft = suggest().lines.map(l => ({ ...l })); guideRefresh(); });
+  on('ppEditBtn', () => { ppDraft = S.set.payplan.lines.map(l => ({ ...l })); guideRefresh(); });
+  on('ppNew', () => { S.set.payplan = null; persist(); guideRefresh(); });
+  on('ppCancel', () => { ppDraft = null; guideRefresh(); });
+  on('ppAdd', () => { ppDraft.push({ id: uid(), name: 'Savings', where: 'mmf', amt: 100, goal: '' }); guideRefresh(); });
+  on('ppSave', () => applyPlan(ppDraft));
+  const ed = $('ppEdit'); if (ed) {
+    ed.oninput = ed.onchange = e => { const row = e.target.closest('[data-i]'), f = e.target.dataset.f; if (row && f) ppDraft[+row.dataset.i][f] = f === 'amt' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value; };
+    ed.onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { ppDraft.splice(+b.dataset.rm, 1); guideRefresh(); } };
+  }
+  const box = $('incBox'); if (box) box.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ei) openInc(S.inc[b.dataset.ei]); if (b.dataset.di) { const s = S.inc[b.dataset.di]; delete S.inc[s.id]; persist(); render(); toast('Income removed', () => { S.inc[s.id] = s; persist(); render(); }); } };
+}
+let incEdit = null;
+const INC_PRESETS = [['Salary', 'monthly'], ['Allowance', 'monthly'], ['Side income', 'monthly'], ['Rental', 'monthly'], ['Bonus', 'yearly'], ['Dividend', 'yearly']];
+function openInc(s) {
+  incEdit = s ? s.id : null; $('incTitle').textContent = s ? 'Edit income' : 'Add income'; $('incPresets').hidden = !!s;
+  $('iName').value = s ? s.name : ''; $('iAmt').value = s ? s.amt : ''; $('iFreq').value = s ? s.freq : 'monthly'; $('dInc').showModal(); if (!s) $('iName').focus();
 }
 
 /* ---------- transactions ---------- */
@@ -371,7 +444,7 @@ const ZF = {
   income: () => `<div class="seg" role="group" aria-label="I am"><button type="button" data-k="m" aria-pressed="true">Lelaki · Man</button><button type="button" data-k="f" aria-pressed="false">Perempuan · Woman</button></div>
     <h4>A. Income from all sources</h4>
     ${num('monthly', 'Monthly income (salary, allowances, side income)', 'MAINPP multiplies this by 12.')}${num('other', 'Bonus or other lump sums this year (optional)')}
-    <button type="button" id="zFill">Fill in from income I've logged this year</button>
+    <button type="button" id="zFill">Fill in from my income</button>
     <h4>B. Allowed deductions (per year)</h4>
     <div id="zFam" class="split">${num('spouses', 'Wives (count) · RM ' + esc(Z().spouse) + ' each')}${num('kids', 'Children (count) · RM ' + esc(Z().child) + ' each')}</div>
     ${num('parents', 'Money given to parents per month')}
@@ -435,7 +508,7 @@ function zDraw() {
   if (seg) { const m = v.sex || 'm'; seg.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.k === m); b.onclick = () => { S.zin[zType] = { ...zVals(), sex: b.dataset.k }; persist(); zDraw(); }; }); $('zFam').hidden = m === 'f'; }
   const epf = $('z_epfPct'); if (epf && (v.epfPct === undefined || v.epfPct === '')) epf.value = Z().epf;
   const tier = $('z_tier'); if (tier) tier.value = v.tier || 'f1';
-  const f = $('zFill'); if (f) f.onclick = () => { const y = today().slice(0, 4), inc = Object.values(S.tx).filter(t => t.kind === 'in' && t.date.startsWith(y)), sal = inc.filter(t => t.cat === 'Salary'), ms = new Set(sal.map(t => t.date.slice(0, 7))).size; if (!inc.length) return toast('No income logged this year yet.'); S.zin.income = { ...zVals(), monthly: ms ? r2(sum(sal, 'in') / ms) : 0, other: r2(sum(inc.filter(t => t.cat !== 'Salary'), 'in')) }; persist(); zDraw(); toast('Filled in from ' + inc.length + ' income entries'); };
+  const f = $('zFill'); if (f) f.onclick = () => { const it = incomeTotals(); if (it.n) { S.zin.income = { ...zVals(), monthly: r2(it.monthly), other: r2(it.yearlyOnly) }; persist(); zDraw(); return toast('Filled in from your income list'); } const y = today().slice(0, 4), inc = Object.values(S.tx).filter(t => t.kind === 'in' && t.date.startsWith(y)), sal = inc.filter(t => t.cat === 'Salary'), ms = new Set(sal.map(t => t.date.slice(0, 7))).size; if (!inc.length) return toast('No income logged this year yet.'); S.zin.income = { ...zVals(), monthly: ms ? r2(sum(sal, 'in') / ms) : 0, other: r2(sum(inc.filter(t => t.cat !== 'Salary'), 'in')) }; persist(); zDraw(); toast('Filled in from ' + inc.length + ' income entries'); };
   const fs = $('zFillS'); if (fs) fs.onclick = () => { S.zin.savings = { ...zVals(), bal: r2(Object.values(S.goals).reduce((a, g) => a + (+g.saved || 0), 0)) }; persist(); zDraw(); };
   zResult();
 }
@@ -530,7 +603,7 @@ function openGoal(g) {
   gEdit = g ? g.id : null; $('goalTitle').textContent = g ? 'Edit plan' : 'New plan'; $('goalPresets').hidden = !!g;
   $('gName').value = g ? g.name : ''; $('gTarget').value = g ? g.target : ''; $('gSaved').value = g ? g.saved : 0; $('gKind').value = g ? g.kind || 'other' : 'other';
   $('gStart').value = g ? g.start || today() : today(); const d = new Date(); d.setFullYear(d.getFullYear() + 1); $('gBy').value = g ? g.by || '' : ds(d);
-  $('gWhere').innerHTML = '<option value="">Suggest for me</option>' + ['bank', 'mmf', placeKey('asb'), 'th', 'epf', 'other'].map(k => `<option value="${k}">${esc(PLACES[k].n)}</option>`).join(''); $('gWhere').value = g && g.where ? placeKey(g.where) : '';
+  $('gWhere').innerHTML = '<option value="">Suggest for me</option>' + LINE_WHERE.filter(k => k !== 'zakat').map(k => `<option value="${k}">${esc(PLACES[k].n)}</option>`).join(''); $('gWhere').value = g && g.where ? (g.where === 'asm' ? 'asb' : g.where) : '';
   $('gHint').textContent = ''; $('dGoal').showModal();
 }
 $('fGoal').onsubmit = e => {
@@ -556,6 +629,9 @@ function openRem(r, preset) {
   $('dRem').showModal();
 }
 $('fRem').onsubmit = e => { e.preventDefault(); const id = rEdit || uid(); put('rem', id, { id, name: $('rName').value.trim(), amt: +$('rAmt').value || 0, date: $('rDate').value, freq: $('rFreq').value, goal: $('rGoal').value }); $('dRem').close(); toast(rEdit ? 'Reminder updated' : 'Reminder set'); };
+$('incPresets').innerHTML = INC_PRESETS.map(p => `<button type="button" data-f="${p[1]}">${p[0]}</button>`).join('');
+$('incPresets').onclick = e => { const b = e.target.closest('button'); if (b) { $('iName').value = b.textContent; $('iFreq').value = b.dataset.f; $('iAmt').focus(); } };
+$('fInc').onsubmit = e => { e.preventDefault(); const id = incEdit || uid(); S.inc = S.inc || {}; S.inc[id] = { id, name: $('iName').value.trim(), amt: r2($('iAmt').value), freq: $('iFreq').value, year: today().slice(0, 4) }; persist(); $('dInc').close(); render(); };
 $('addRem').onclick = () => openRem();
 function doneRem(r) {
   const prevR = { ...r }, g = r.goal && S.goals[r.goal], prevG = g && { ...g };

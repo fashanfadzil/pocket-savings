@@ -201,6 +201,14 @@
   <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save</button></div>
 </form></dialog>
 
+<dialog id="dInc"><h3 id="incTitle">Add income</h3>
+<form id="fInc">
+  <div class="chips" id="incPresets"></div>
+  <label>Name<input id="iName" maxlength="40" required placeholder="Salary"></label>
+  <label>Amount (take-home)<input id="iAmt" type="number" inputmode="decimal" step="0.01" min="0" required></label>
+  <label>How often<select id="iFreq"><option value="monthly">Every month</option><option value="yearly">Once a year</option><option value="once">One-off this year</option></select></label>
+  <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save income</button></div>
+</form></dialog>
 <dialog id="dRem"><h3 id="remTitle">New reminder</h3>
 <form id="fRem">
   <div class="chips" id="remPresets"></div>
