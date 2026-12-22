@@ -38,6 +38,8 @@ jobs:
 
       - name: Create Android project
         run: |
+          V=$(cd www && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
+          echo "{\"web\":\"$V\",\"date\":\"$(date -u +%Y-%m-%d)\"}" > www/build.json
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#ff8fa3' --iconBackgroundColorDark '#ff8fa3' --splashBackgroundColor '#1a0f1f' --splashBackgroundColorDark '#1a0f1f'
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
@@ -59,7 +61,7 @@ jobs:
 
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon || (sleep 60 && ./gradlew assembleDebug --no-daemon) || (sleep 120 && ./gradlew assembleDebug --no-daemon)
 
       - name: Name the APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk PocketSavings-1.0.${{ github.run_number }}.apk

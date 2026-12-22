@@ -3,8 +3,18 @@
   "appName": "Pocket savings",
   "webDir": "www",
   "backgroundColor": "#1a0f1f",
-  "android": { "allowMixedContent": false },
+  "android": {
+    "allowMixedContent": false
+  },
   "plugins": {
-    "LocalNotifications": { "iconColor": "#ff8fa3" }
+    "LocalNotifications": {
+      "iconColor": "#ff8fa3"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "appReadyTimeout": 15000,
+      "resetWhenUpdate": true
+    }
   }
 }

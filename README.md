@@ -20,3 +20,12 @@ Calculations follow Zakat MAINPP (Pulau Pinang): nisab RM 33,890 for 2026, 2.5%,
 
 The app is plain HTML/CSS/JS in `www/`. Run `npm run serve` and open http://localhost:8080.
 The Android build is made by `.github/workflows/android.yml` with Capacitor; the web app is published by `.github/workflows/pages.yml`.
+
+## Updates
+
+From version 1.0.8 the Android app updates its screens by itself: on launch it reads
+`update.json` from this repo's GitHub Pages site and, if the screens changed, downloads
+`update.zip` and switches to it the next time the app opens (Menu → Check for updates does it
+on demand). If a new version fails to start, the app rolls back to the last one that worked.
+Data stays on the phone. A new APK is only needed when the native part changes; to force that,
+raise `MIN_NATIVE` in `.github/workflows/pages.yml` to the new APK's number.

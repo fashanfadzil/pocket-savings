@@ -37,7 +37,7 @@ const mon = (d, o) => d.toLocaleDateString('en-MY', o);
 
 /* ---------- toast ---------- */
 let undoFn = null, tt = 0;
-function toast(msg, undo) { $('toastMsg').textContent = msg; undoFn = undo || null; $('toastUndo').hidden = !undo; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 5000); }
+function toast(msg, undo, label, ms) { $('toastMsg').textContent = msg; undoFn = undo || null; $('toastUndo').hidden = !undo; $('toastUndo').textContent = label || 'Undo'; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, ms || 5000); }
 $('toastUndo').onclick = () => { undoFn && undoFn(); $('toast').hidden = true; };
 
 /* ---------- PIN / profiles ---------- */
@@ -99,6 +99,7 @@ $('whoBtn').onclick = () => { $('menuTitle').textContent = prof.name; $('mPin').
 $('dMenu').addEventListener('click', e => {
   const m = e.target.closest('[data-m]'); if (!m) return; $('dMenu').close();
   const k = m.dataset.m;
+  if (k === 'update') { $('dMenu').close(); checkUpdate(true); return; }
   if (k === 'settings') { $('sCur').value = S.set.cur; $('sBudget').value = S.set.budget || ''; $('dSet').showModal(); }
   if (k === 'pin') { $('fPin').reset(); $('cErr').textContent = ''; $('dPin').showModal(); }
   if (k === 'backup') { $('bMsg').textContent = ''; $('bText').value = ''; $('bDown').hidden = isNative; $('dBackup').showModal(); }
@@ -750,8 +751,40 @@ document.body.addEventListener('click', e => {
   if (d.done) doneRem(S.rem[d.done]);
 });
 
+/* ---------- live updates (Android app): new screens download by themselves ---------- */
+// The app checks update.json on the app's own GitHub Pages site. Your data stays on the phone and is never sent.
+const UPDATE_JSON = 'https://fashanfadzil.github.io/pocket-savings/update.json';
+const UPD = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater;
+let updChecked = 0, updBusy = false;
+async function appInfo() {
+  const U = UPD(), mine = await fetch('build.json', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  let native = ''; if (U) try { native = (await U.current()).native || ''; } catch (e) {}
+  return { web: mine.web || 'dev', date: mine.date || '', native };
+}
+async function checkUpdate(manual) {
+  const U = UPD(); if (!U || updBusy) { if (manual) toast(U ? 'Already checking…' : 'Updates install by themselves only in the Android app.'); return; }
+  if (!manual && Date.now() - updChecked < 6 * 3600e3) return;
+  updBusy = true; updChecked = Date.now();
+  try {
+    const info = await appInfo(), nativeN = +String(info.native).split('.').pop() || 0;
+    const r = await fetch(UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('no update info');
+    const u = await r.json();
+    if (!u.version || u.version === info.web) { if (manual) toast('You have the latest version' + (info.date ? ' (' + info.date + ')' : '') + '.'); return; }
+    if (u.minNative && nativeN < u.minNative) { if (manual) toast('This update needs a new app install. Get the latest APK from the releases page.'); return; }
+    const list = (await U.list()).bundles || [];
+    let b = list.find(x => x.version === u.version && x.status !== 'error');
+    if (!b) b = await U.download({ url: u.url, version: u.version });
+    await U.next({ id: b.id });
+    toast('Update downloaded. It applies next time you open the app.', () => U.set({ id: b.id }), 'Restart now', 12000);
+  } catch (e) { if (manual) toast('Could not check for updates. Check your internet and try again.'); }
+  finally { updBusy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
+
 /* ---------- start ---------- */
 (function start() {
+  const U = UPD(); if (U) U.notifyAppReady().catch(() => {}); // tells the app this version started fine (otherwise it rolls back)
+  setTimeout(() => checkUpdate(false), 3000);
   let cur = null; try { cur = sessionStorage.getItem('ps-cur'); } catch (e) {}
   const p = cur && profiles().find(x => x.id === cur);
   if (p) enter(p); else showAuth();

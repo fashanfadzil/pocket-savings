@@ -24,8 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stamp the version and build the app update package
+        env:
+          MIN_NATIVE: 0   # raise to the APK number (1.0.N -> N) when an update needs a new APK install
+        run: |
+          V=$(cd www && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
+          echo "{\"web\":\"$V\",\"date\":\"$(date -u +%Y-%m-%d)\"}" > www/build.json
+          mkdir _site && cp -r www/. _site/
+          (cd www && zip -qr ../_site/update.zip .)
+          echo "{\"version\":\"$V\",\"url\":\"https://fashanfadzil.github.io/pocket-savings/update.zip\",\"minNative\":$MIN_NATIVE}" > _site/update.json
+          cat _site/update.json
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: www
+          path: _site
       - id: deploy
         uses: actions/deploy-pages@v4
