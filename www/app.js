@@ -294,8 +294,8 @@ function incomeHtml() {
 }
 
 /* suggestion */
-function suggest() {
-  const t = incomeTotals(), I = t.monthly, E = +G().exp || 0, A = I - E, lines = [], goals = Object.values(S.goals);
+function suggest(Eo) {
+  const t = incomeTotals(), I = t.monthly, E = Eo != null ? Eo : +G().exp || 0, A = I - E, lines = [], goals = Object.values(S.goals);
   if (!I || !E) return { lines, A, I, E };
   const zi = zCalc('income', { ...(S.zin.income || {}), monthly: I, other: t.yearlyOnly });
   if (zi.due > 0) lines.push({ id: 'zakat', name: 'Zakat pendapatan', where: 'zakat', amt: Math.ceil(zi.due / 12), goal: '', fixed: 1 });
@@ -527,6 +527,104 @@ function billLogged(billId, date) { // a payment moves that bill's reminder past
   const end = pmRange(pmKey(date))[1]; if (r.date <= end) { let d = r.date; while (d <= end) { const n = pd(d); n.setDate(n.getDate() + 1); d = nextDue(b.day, ds(n)); } S.rem[r.id] = { ...r, date: d }; }
 }
 
+/* ---------- budget: split income into bills, daily needs, personal, savings ---------- */
+// Starting points when there is no history yet, as a share of monthly income (adjust them freely).
+const BUD_GROUPS = [
+  { k: 'needs', t: 'Daily needs', cats: [['Groceries', .10], ['Food', .07], ['Petrol', .06], ['Transport', .02], ['Health', .02]] },
+  { k: 'life', t: 'Family, personal & giving', cats: [['Family', .05], ['Shopping', .04], ['Fun', .03], ['Sedekah', .02], ['Other', .03]] }
+];
+const BUD_HINT = { Groceries: 'Market, supermarket', Food: 'Eating out, coffee', Petrol: 'Fuel', Transport: 'Toll, parking, Grab, LRT', Health: 'Clinic, medicine', Family: 'Parents, kids, family', Shopping: 'Clothes, things for the home', Fun: 'Outings, hobbies, subscriptions', Sedekah: 'Sedekah, infaq, donations', Other: 'Anything else' };
+function catHistory() { // average spent per category over the last 3 full pay months that have data (bills and zakat left out)
+  const cur = pmKey(today()), keys = [1, 2, 3].map(i => pmShift(cur, -i)), per = {}, used = new Set();
+  Object.values(S.tx).forEach(t => { if (t.kind !== 'out' || t.bill || t.cat === 'Zakat') return; const k = pmKey(t.date); if (!keys.includes(k)) return; used.add(k); per[t.cat] = (per[t.cat] || 0) + (+t.amt || 0); });
+  const n = used.size; if (!n) return { n: 0, avg: {} };
+  Object.keys(per).forEach(c => per[c] /= n); return { n, avg: per };
+}
+const r5 = n => Math.max(0, Math.round(n / 5) * 5);
+function budSuggest() {
+  const I = incomeTotals().monthly; if (!I) return null;
+  const h = catHistory(), bills = Object.values(S.bills).map(b => ({ k: 'bill:' + b.id, name: b.name, amt: +b.amt || 0, hint: 'Due on the ' + ord(b.day) }));
+  const known = new Set(BUD_GROUPS.flatMap(g => g.cats.map(c => c[0])));
+  const groups = BUD_GROUPS.map(g => ({ ...g, lines: g.cats.map(([c, pct]) => ({ k: c, name: c, amt: r5(h.n && h.avg[c] != null ? h.avg[c] : I * pct), hint: BUD_HINT[c], from: h.n && h.avg[c] != null ? 'hist' : 'pct' })) }));
+  Object.entries(h.avg).filter(([c]) => !known.has(c)).forEach(([c, v]) => groups[1].lines.push({ k: c, name: c, amt: r5(v), hint: 'From what you spent', from: 'hist' })); // other categories you use
+  const billSum = bills.reduce((a, l) => a + l.amt, 0), needSum = groups[0].lines.reduce((a, l) => a + l.amt, 0);
+  let lifeSum = groups[1].lines.reduce((a, l) => a + l.amt, 0);
+  const zi = zCalc('income', { ...(S.zin.income || {}), monthly: I, other: incomeTotals().yearlyOnly }), zak = zi.due > 0 ? Math.ceil(zi.due / 12) : 0;
+  // keep at least 20% of income for savings: trim personal spending (down to half) if needed
+  const minSave = I * 0.2, room = I - zak - billSum - needSum - lifeSum;
+  if (room < minSave && lifeSum) { const cut = Math.min(lifeSum / 2, minSave - room); groups[1].lines.forEach(l => l.amt = r5(l.amt - cut * l.amt / lifeSum)); lifeSum = groups[1].lines.reduce((a, l) => a + l.amt, 0); }
+  const spend = billSum + needSum + lifeSum, sv = suggest(spend);
+  return { I, bills, groups, spend, save: sv.lines, zak, hist: h.n };
+}
+let budDraft = null; // editable copy: { bills, groups, save }
+function budCurrent() { return S.set.bud && S.set.bud.cats ? S.set.bud : null; }
+function budTotals(d) { const I = incomeTotals().monthly, bills = d.bills.reduce((a, l) => a + (+l.amt || 0), 0), cats = d.groups.reduce((a, g) => a + g.lines.reduce((b, l) => b + (+l.amt || 0), 0), 0), save = d.save.reduce((a, l) => a + (+l.amt || 0), 0); return { I, bills, cats, save, spend: bills + cats, left: I - bills - cats - save }; }
+const pctI = (v, I) => !I ? '' : v > 0 && v / I < .005 ? '<1%' : Math.round(v / I * 100) + '%';
+const perWeek = v => money(v * 12 / 52, 0) + ' a week';
+function budTable(d, edit) {
+  const T = budTotals(d), row = (l, sec, i, gi) => `<tr><td><b>${esc(l.name)}</b><span class="muted">${esc(l.hint || '')}${['Petrol', 'Food', 'Groceries'].includes(l.name) && +l.amt ? ' · about ' + perWeek(+l.amt) : ''}</span></td><td>${edit ? `<input class="amt-in" type="number" inputmode="decimal" min="0" step="5" value="${esc(l.amt)}" data-sec="${sec}" data-i="${i}"${gi != null ? ` data-g="${gi}"` : ''} aria-label="${esc(l.name)} amount">` : money(l.amt, 0)}<span class="muted">${pctI(+l.amt || 0, T.I)}</span></td></tr>`;
+  const head = (t, v) => `<tr class="grp"><td>${esc(t)}</td><td>${money(v, 0)}<span class="muted">${pctI(v, T.I)}</span></td></tr>`;
+  const gsum = g => g.lines.reduce((a, l) => a + (+l.amt || 0), 0);
+  return `<table class="pay bud">
+    ${d.bills.length ? head('Fixed bills', T.bills) + d.bills.map((l, i) => row(l, 'bills', i)).join('') : ''}
+    ${d.groups.map((g, gi) => head(g.t, gsum(g)) + g.lines.map((l, i) => row(l, 'groups', i, gi)).join('')).join('')}
+    ${head('Zakat & savings (moved on payday)', T.save)}${d.save.map((l, i) => row({ ...l, hint: '→ ' + (PLACES[l.where] || PLACES.other).n }, 'save', i)).join('')}
+    <tr class="grp"><td>${T.left >= 0 ? 'Left as a buffer' : 'Over your income by'}</td><td class="${T.left < 0 ? 'due' : ''}">${money(Math.abs(T.left), 0)}<span class="muted">${pctI(Math.abs(T.left), T.I)}</span></td></tr>
+  </table>`;
+}
+function budSplitBar(d) {
+  const T = budTotals(d); if (!T.I) return '';
+  const seg = [['Bills', T.bills, '#338ced'], ['Spending', T.cats, '#e76624'], ['Savings & zakat', T.save, '#00a888']].filter(s => s[1] > 0), tot = Math.max(T.I, T.spend + T.save);
+  return `<div class="splitbar" role="img" aria-label="${seg.map(s => s[0] + ' ' + pctI(s[1], T.I)).join(', ')}">${seg.map(s => `<i style="width:${(s[1] / tot * 100).toFixed(1)}%;background:${s[2]}"></i>`).join('')}</div>
+    <div class="legend">${seg.map(s => `<span><i class="sw" style="background:${s[2]}"></i>${esc(s[0])} ${pctI(s[1], T.I)}</span>`).join('')}</div>`;
+}
+function budgetHtml() {
+  const it = incomeTotals(), cur = budCurrent();
+  if (!it.monthly) return `<div class="empty">Add your income first (salary and any side income), then the app suggests how to split it.<div class="btns"><button class="pri" id="budInc">Add income</button></div></div>`;
+  const head = `<div class="tile"><span>Monthly income</span><b class="bigb">${money(it.monthly, 0)}</b><span class="small">${it.n} income source${it.n > 1 ? 's' : ''}${it.yearlyOnly ? ' · plus ' + money(it.yearlyOnly, 0) + ' a year in bonuses (not counted here)' : ''} · <button class="link" id="budInc">Edit income</button></span></div>`;
+  if (budDraft) return head + `<h3>${budDraft.isNew ? 'Suggested budget' : 'Edit your budget'}</h3><div class="tile">${budSplitBar(budDraft)}<div id="budEdit">${budTable(budDraft, true)}</div>
+    <div class="btns start"><button class="pri" id="budSave">Use this budget</button><button class="ghost" id="budCancel">Cancel</button></div>
+    <p class="muted small">Using it sets your monthly spending budget per category, and turns the savings lines into payday reminders.</p></div>`;
+  if (!cur) { const s = budSuggest(); return head + `<h3>Suggested budget</h3><div class="tile">${budSplitBar(s)}${budTable(s)}
+    <p class="muted small">${s.hist ? 'Spending amounts come from your average over the last ' + s.hist + ' month' + (s.hist > 1 ? 's' : '') + '; ' : 'You have no spending history yet, so amounts start from common shares of income; '}bills use your fixed bills. At least 20% goes to zakat and savings: zakat first, then your emergency fund and plans. About 5% stays as a buffer.</p>
+    <div class="btns start"><button class="pri" id="budAccept">Accept suggestion</button><button id="budOwn">Change it to my own</button></div></div>`; }
+  // tracking against the saved budget, this pay month
+  const key = pmKey(today()), spent = {}; Object.values(S.tx).filter(t => t.kind === 'out' && pmKey(t.date) === key && !t.bill && t.cat !== 'Zakat').forEach(t => spent[t.cat] = (spent[t.cat] || 0) + (+t.amt || 0));
+  const billPaidSum = Object.values(S.tx).filter(t => t.kind === 'out' && t.bill && pmKey(t.date) === key).reduce((a, t) => a + (+t.amt || 0), 0);
+  const days = Math.max(1, daysTo(pmRange(key)[1]) + 1), d = { bills: cur.bills || [], groups: cur.groups, save: cur.save || [] };
+  const T = budTotals(d), totSpent = Object.values(spent).reduce((a, v) => a + v, 0) + billPaidSum, totLeft = T.spend - totSpent;
+  const line = (name, b, s) => { const left = b - s, p = b ? Math.min(100, s / b * 100) : (s ? 100 : 0); return `<div class="hb"><div class="row"><span class="grow">${esc(name)}</span><b class="${left < 0 ? 'due' : ''}">${left < 0 ? 'Over ' + money(-left, 0) : money(left, 0) + ' left'}</b></div><div class="bar"><i style="width:${p.toFixed(1)}%;${left < 0 ? 'background:var(--bad)' : ''}"></i></div><div class="muted small">${money(s, 0)} of ${money(b, 0)}${left > 0 && ['Food', 'Petrol', 'Groceries'].includes(name) ? ' · about ' + money(left / days, 0) + ' a day until ' + esc(mon(pd(pmRange(key)[1]), { day: 'numeric', month: 'short' })) : ''}</div></div>`; };
+  const extra = Object.keys(spent).filter(c => !d.groups.some(g => g.lines.some(l => l.name === c)));
+  return head + `<h3>This month (${esc(pmLabel(key))})</h3>
+    <div class="kpis"><div class="tile"><span>Spending budget</span><b>${money(T.spend, 0)}</b></div><div class="tile"><span>${totLeft >= 0 ? 'Left to spend' : 'Over budget'}</span><b class="${totLeft < 0 ? 'due' : ''}">${money(Math.abs(totLeft), 0)}</b><span class="small">${days} day${days > 1 ? 's' : ''} to go</span></div></div>
+    <div class="tile">${d.bills.length ? line('Fixed bills', T.bills, billPaidSum) : ''}${d.groups.flatMap(g => g.lines).filter(l => +l.amt || spent[l.name]).map(l => line(l.name, +l.amt || 0, spent[l.name] || 0)).join('')}${extra.map(c => line(c, 0, spent[c])).join('')}</div>
+    <h3>Your budget</h3><div class="tile">${budSplitBar(d)}${budTable(d)}
+    <div class="btns start"><button id="budEditBtn">Edit</button><button class="ghost" id="budNew">Get a new suggestion</button></div>
+    <p class="muted small">Saved ${esc(mon(pd(cur.saved), { day: 'numeric', month: 'short', year: 'numeric' }))}. Get a new suggestion after a pay rise, a new bill or a new plan.</p></div>`;
+}
+function budApply(d) {
+  const clean = l => ({ ...l, amt: r2(+l.amt || 0) });
+  const bills = d.bills.map(clean), groups = d.groups.map(g => ({ k: g.k, t: g.t, lines: g.lines.map(clean) })), save = d.save.map(clean);
+  const cats = {}; groups.forEach(g => g.lines.forEach(l => cats[l.name] = l.amt));
+  bills.forEach(l => { const b = S.bills[l.k.slice(5)]; if (b && b.amt !== l.amt) { b.amt = l.amt; syncBillRem(b); } }); // edited bill amounts update the bill
+  const spend = bills.reduce((a, l) => a + l.amt, 0) + Object.values(cats).reduce((a, v) => a + v, 0);
+  S.set.bud = { bills, groups, save, cats, saved: today() }; S.set.budget = Math.round(spend); G().exp = Math.round(spend);
+  budDraft = null; applyPlan(save); // savings lines become payday reminders (also persists and renders)
+}
+function bindBudget() {
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  const deep = o => JSON.parse(JSON.stringify(o));
+  on('budInc', () => { location.hash = 'plan'; planMode = 'guide'; render(); setTimeout(() => { const b = $('incBox'); if (b) b.scrollIntoView({ block: 'center' }); }, 50); });
+  on('budAccept', () => budApply(budSuggest()));
+  on('budOwn', () => { budDraft = { ...deep(budSuggest()), isNew: 1 }; render(); });
+  on('budEditBtn', () => { const c = budCurrent(); budDraft = deep({ bills: c.bills || [], groups: c.groups, save: c.save || [] }); render(); });
+  on('budNew', () => { S.set.bud = null; persist(); render(); });
+  on('budCancel', () => { budDraft = null; render(); });
+  on('budSave', () => budApply(budDraft));
+  const ed = $('budEdit'); if (ed) ed.oninput = e => { const i = e.target; if (!i.dataset.sec) return; const v = i.value === '' ? '' : +i.value; if (i.dataset.sec === 'groups') budDraft.groups[+i.dataset.g].lines[+i.dataset.i].amt = v; else budDraft[i.dataset.sec][+i.dataset.i].amt = v; const T = budTotals(budDraft), last = ed.querySelector('tr:last-child'); last.innerHTML = `<td>${T.left >= 0 ? 'Left as a buffer' : 'Over your income by'}</td><td class="${T.left < 0 ? 'due' : ''}">${money(Math.abs(T.left), 0)}<span class="muted">${pctI(Math.abs(T.left), T.I)}</span></td>`; };
+  ed && ed.addEventListener('change', () => { const sc = scrollY; $('budBody').innerHTML = budgetHtml(); bindBudget(); scrollTo(0, sc); });
+}
+
 /* ---------- transactions ---------- */
 const CATS = { out: ['Food', 'Groceries', 'Transport', 'Petrol', 'Electricity', 'Water', 'Phone', 'Internet', 'Bills', 'Rent', 'Loan', 'Insurance', 'Shopping', 'Health', 'Family', 'Sedekah', 'Zakat', 'Fun', 'Other'], in: ['Salary', 'Side income', 'Bonus', 'Gift', 'Refund', 'Other'] };
 const txs = () => Object.values(S.tx).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
@@ -699,6 +797,7 @@ function render() {
   // plan
   $('planMode').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === planMode));
   $('planChart').hidden = planMode !== 'chart'; $('goalList').hidden = planMode !== 'list'; $('planGuide').hidden = planMode !== 'guide'; $('addGoalRow').hidden = planMode === 'guide';
+  if (location.hash === '#budget') { $('budBody').innerHTML = budgetHtml(); bindBudget(); }
   if (location.hash === '#dash') { $('dashBody').innerHTML = dashHtml(); bindDash(); }
   if (planMode === 'guide') { $('planGuide').innerHTML = guideHtml(); bindGuide(); }
   else if (planMode === 'chart') $('planChart').innerHTML = gantt(goals);
@@ -716,13 +815,14 @@ function render() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = ['home', 'spend', 'plan', 'reminders', 'zakat', 'dash'];
+const VIEWS = ['home', 'spend', 'budget', 'plan', 'reminders', 'zakat', 'dash'];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
   VIEWS.forEach(x => $('v-' + x).hidden = x !== v);
   document.querySelectorAll('nav.tabs a').forEach(a => a.dataset.v === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('fab').hidden = !(v === 'home' || v === 'spend');
   if (v === 'zakat' && S) zDraw();
+  if (v === 'budget' && S) { $('budBody').innerHTML = budgetHtml(); bindBudget(); }
   if (v === 'dash' && S) { $('dashBody').innerHTML = dashHtml(); bindDash(); }
   window.scrollTo(0, 0);
 }
