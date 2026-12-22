@@ -142,3 +142,23 @@ input[type=file]{padding:10px}
 .zres td:last-child{text-align:right;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s}}
+
+/* savings guide */
+.flow{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:6px 0 4px}
+.flow .src{background:var(--rose);color:#2a0d16;border-radius:16px;padding:10px 14px;font-weight:600;text-align:center}
+.flow .to{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.flow .to div{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:10px;font-size:14px}
+.flow .to b{display:block;font-size:15px}
+.flow .arrow{text-align:center;color:var(--soft);line-height:1}
+.pay{width:100%;border-collapse:collapse;font-size:15px}
+.pay td{padding:8px 0;border-top:1px solid var(--line);vertical-align:top}
+.pay td:last-child{text-align:right;white-space:nowrap;font-weight:600}
+.pay .muted{display:block;font-size:13px}
+.place{display:grid;gap:6px}
+.place .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:14px;background:var(--rose);color:#2a0d16;font-weight:700;margin-right:8px;flex:none}
+.place h4{display:flex;align-items:center;margin:0;color:var(--ink);font-size:17px}
+.place dl{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:4px 10px;margin:4px 0 0;font-size:14px}
+.place dt{color:var(--soft)}.place dd{margin:0}
+.place .ret{font-size:20px;font-weight:600;color:var(--rose)}
+.warn{color:var(--warn)}
+.tile .pay b{font-size:16px;font-weight:600}

@@ -80,10 +80,11 @@
   <!-- PLAN -->
   <section id="v-plan" hidden>
     <div class="row h"><h2>Plans &amp; goals</h2>
-      <div class="seg" id="planMode" role="group" aria-label="View"><button data-k="chart" aria-pressed="true">Timeline</button><button data-k="list" aria-pressed="false">List</button></div></div>
+      <div class="seg" id="planMode" role="group" aria-label="View"><button data-k="chart" aria-pressed="true">Timeline</button><button data-k="list" aria-pressed="false">List</button><button data-k="guide" aria-pressed="false">Guide</button></div></div>
     <div id="planChart"></div>
     <div class="list" id="goalList" hidden></div>
-    <div class="btns start"><button class="pri" id="addGoal">New plan</button></div>
+    <div id="planGuide" hidden></div>
+    <div class="btns start" id="addGoalRow"><button class="pri" id="addGoal">New plan</button></div>
   </section>
 
   <!-- REMINDERS -->
@@ -188,6 +189,7 @@
   <label>Already saved<input id="gSaved" type="number" inputmode="decimal" step="0.01" min="0" value="0"></label>
   <div class="split"><label>Start saving<input id="gStart" type="date" required></label><label>Reach it by<input id="gBy" type="date" required></label></div>
   <input type="hidden" id="gKind">
+  <label>Keep the money in<select id="gWhere"></select></label>
   <p class="muted small" id="gHint"></p>
   <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save plan</button></div>
 </form></dialog>
