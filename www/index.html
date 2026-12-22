@@ -213,8 +213,8 @@
 <form id="fInc">
   <div class="chips" id="incPresets"></div>
   <label>Name<input id="iName" maxlength="40" required placeholder="Salary"></label>
-  <label>Amount (take-home)<input id="iAmt" type="number" inputmode="decimal" step="0.01" min="0" required></label>
-  <label>How often<select id="iFreq"><option value="monthly">Every month</option><option value="yearly">Once a year</option><option value="once">One-off this year</option></select></label>
+  <label id="iAmtL">Amount each month (take-home)<input id="iAmt" type="number" inputmode="decimal" step="0.01" min="0" required></label>
+  <label>How often<select id="iFreq"><option value="monthly">Every month</option><option value="weekly">Every week</option><option value="daily">Every day</option><option value="any">Whenever I get it (any amount, any day)</option><option value="yearly">Once a year</option><option value="once">One-off this year</option></select></label>
   <div class="btns"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Save income</button></div>
 </form></dialog>
 <dialog id="dRem"><h3 id="remTitle">New reminder</h3>

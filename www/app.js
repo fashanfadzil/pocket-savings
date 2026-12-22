@@ -261,18 +261,31 @@ function whereOf(g) {
 const r10 = n => Math.max(0, Math.ceil(n / 10) * 10);
 
 /* income sources */
-const FREQS = { monthly: 'Every month', yearly: 'Once a year', once: 'One-off this year' };
+const FREQS = { monthly: 'Every month', weekly: 'Every week', daily: 'Every day', any: 'Whenever I get it', yearly: 'Once a year', once: 'One-off this year' };
+const AMT_LABEL = { monthly: 'Amount each month (take-home)', weekly: 'Amount each week', daily: 'Amount each day', any: 'About how much in a month? (optional guess)', yearly: 'Amount each year', once: 'Amount' };
+const REGULAR = { monthly: 1, weekly: 52 / 12, daily: 365 / 12 };
+const srcGot = (id, key) => sum(Object.values(S.tx).filter(t => t.kind === 'in' && t.src === id && (!key || pmKey(t.date) === key)), 'in');
+function perMonth(src) { // money a source brings in a month
+  if (REGULAR[src.freq]) return (+src.amt || 0) * REGULAR[src.freq];
+  if (src.freq !== 'any') return 0;
+  const logs = Object.values(S.tx).filter(t => t.kind === 'in' && t.src === src.id), cur = pmKey(today());
+  const past = [...new Set(logs.map(t => pmKey(t.date)))].filter(k => k < cur).sort();
+  if (!past.length) return +src.amt || 0; // no history yet: use the guess
+  const keys = [1, 2, 3].map(i => pmShift(cur, -i)).filter(k => k >= past[0]);
+  return keys.reduce((a, k) => a + srcGot(src.id, k), 0) / keys.length; // average of the last pay months (up to 3)
+}
 function incomeTotals() {
   const y = +today().slice(0, 4), src = Object.values(S.inc || {}).filter(s => s.freq !== 'once' || +s.year === y);
-  const monthly = src.filter(s => s.freq === 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
-  const yearlyOnly = src.filter(s => s.freq !== 'monthly').reduce((a, s) => a + (+s.amt || 0), 0);
+  const monthly = src.reduce((a, s) => a + perMonth(s), 0);
+  const yearlyOnly = src.filter(s => s.freq === 'yearly' || s.freq === 'once').reduce((a, s) => a + (+s.amt || 0), 0);
   const ins = Object.values(S.tx).filter(t => t.kind === 'in');
   return { monthly, yearlyOnly, yearly: monthly * 12 + yearlyOnly, gotMonth: sum(ins.filter(t => pmKey(t.date) === pmKey(today())), 'in'), gotYear: sum(ins.filter(t => t.date.startsWith(String(y))), 'in'), n: src.length };
 }
 function incomeHtml() {
   const list = Object.values(S.inc || {}).sort((a, b) => (b.amt || 0) - (a.amt || 0)), t = incomeTotals();
   return `<div class="tile">
-    ${list.length ? `<table class="pay">${list.map(s => `<tr><td><b>${esc(s.name)}</b><span class="muted">${esc(FREQS[s.freq] || '')}${s.freq === 'once' ? ' (' + esc(s.year) + ')' : ''} · <button class="link" data-ei="${esc(s.id)}">Edit</button> · <button class="link" data-di="${esc(s.id)}">Delete</button></span></td><td>${money(s.amt, 0)}</td></tr>`).join('')}</table>`
+    ${list.length ? `<table class="pay">${list.map(s => { const got = srcGot(s.id, pmKey(today())), pm = perMonth(s); return `<tr><td><b>${esc(s.name)}</b><span class="muted">${esc(FREQS[s.freq] || '')}${s.freq === 'once' ? ' (' + esc(s.year) + ')' : ''}${s.freq !== 'monthly' && pm ? ' · about ' + money(pm, 0) + ' a month' : ''}${got ? ' · got ' + money(got, 0) + ' this month' : ''}</span>
+      <span class="muted"><button class="link" data-gi="${esc(s.id)}">+ Got money</button> · <button class="link" data-ei="${esc(s.id)}">Edit</button> · <button class="link" data-di="${esc(s.id)}">Delete</button></span></td><td>${s.freq === 'any' && !s.amt ? '—' : money(s.amt, 0)}</td></tr>`; }).join('')}</table>`
     : '<p class="muted">Add your salary first, then any other money that comes in: side income, rental, allowance, bonus.</p>'}
     <div class="btns start"><button class="pri" id="addInc">Add income</button></div></div>
   ${list.length ? `<div class="split"><div class="tile"><span>Monthly income</span><b>${money(t.monthly, 0)}</b><span class="small">Received this ${PAY().cycle ? 'pay ' : ''}month: ${money(t.gotMonth, 0)}</span></div>
@@ -396,13 +409,15 @@ function bindOut() {
     ed.oninput = ed.onchange = e => { const row = e.target.closest('[data-i]'), f = e.target.dataset.f; if (row && f) ppDraft[+row.dataset.i][f] = f === 'amt' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value; };
     ed.onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { ppDraft.splice(+b.dataset.rm, 1); guideRefresh(); } };
   }
-  const box = $('incBox'); if (box) box.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ei) openInc(S.inc[b.dataset.ei]); if (b.dataset.di) { const s = S.inc[b.dataset.di]; delete S.inc[s.id]; persist(); render(); toast('Income removed', () => { S.inc[s.id] = s; persist(); render(); }); } };
+  const box = $('incBox'); if (box) box.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ei) openInc(S.inc[b.dataset.ei]); if (b.dataset.gi) gotMoney(S.inc[b.dataset.gi]); if (b.dataset.di) { const s = S.inc[b.dataset.di]; delete S.inc[s.id]; persist(); render(); toast('Income removed', () => { S.inc[s.id] = s; persist(); render(); }); } };
 }
 let incEdit = null;
-const INC_PRESETS = [['Salary', 'monthly'], ['Allowance', 'monthly'], ['Side income', 'monthly'], ['Rental', 'monthly'], ['Bonus', 'yearly'], ['Dividend', 'yearly']];
+const INC_PRESETS = [['Salary', 'monthly'], ['Allowance', 'monthly'], ['Side income', 'any'], ['Rental', 'monthly'], ['Bonus', 'yearly'], ['Dividend', 'yearly']];
+function incLabel() { const f = $('iFreq').value; $('iAmtL').firstChild.textContent = AMT_LABEL[f] || 'Amount'; $('iAmt').required = f !== 'any'; }
+function gotMoney(src) { openTx(null, { kind: 'in', cat: CATS.in.includes(src.name) ? src.name : (src.freq === 'yearly' || src.freq === 'once' ? 'Bonus' : 'Side income'), note: src.name, src: src.id, amt: REGULAR[src.freq] && src.freq !== 'monthly' ? src.amt : '' }); }
 function openInc(s) {
   incEdit = s ? s.id : null; $('incTitle').textContent = s ? 'Edit income' : 'Add income'; $('incPresets').hidden = !!s;
-  $('iName').value = s ? s.name : ''; $('iAmt').value = s ? s.amt : ''; $('iFreq').value = s ? s.freq : 'monthly'; $('dInc').showModal(); if (!s) $('iName').focus();
+  $('iName').value = s ? s.name : ''; $('iAmt').value = s ? s.amt : ''; $('iFreq').value = s ? s.freq : 'monthly'; incLabel(); $('dInc').showModal(); if (!s) $('iName').focus();
 }
 
 /* ---------- dashboard ---------- */
@@ -683,9 +698,10 @@ function seg(form, val) { form.querySelectorAll('.seg button').forEach(b => { b.
 
 let txEdit = null;
 const fillCats = (k, cur) => $('txCat').innerHTML = CATS[k].map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('');
-function openTx(t) { txEdit = t ? t.id : null; $('txTitle').textContent = t ? 'Edit transaction' : 'Add transaction'; seg($('fTx'), t ? t.kind : 'out'); fillCats(t ? t.kind : 'out', t && t.cat); $('txAmt').value = t ? t.amt : ''; $('txNote').value = t ? t.note || '' : ''; $('txDate').value = t ? t.date : today(); $('dTx').showModal(); if (!t) $('txAmt').focus(); }
+let txSrc = '';
+function openTx(t, pre) { txEdit = t ? t.id : null; txSrc = pre ? pre.src : ''; $('txTitle').textContent = t ? 'Edit transaction' : pre ? 'Got money' : 'Add transaction'; const k = t ? t.kind : pre ? pre.kind : 'out'; seg($('fTx'), k); fillCats(k, t ? t.cat : pre && pre.cat); $('txAmt').value = t ? t.amt : pre && pre.amt ? pre.amt : ''; $('txNote').value = t ? t.note || '' : pre ? pre.note : ''; $('txDate').value = t ? t.date : today(); $('dTx').showModal(); if (!t) $('txAmt').focus(); }
 $('fTx').addEventListener('segchange', () => fillCats($('fTx').dataset.k));
-$('fTx').onsubmit = e => { e.preventDefault(); const id = txEdit || uid(), old = S.tx[id]; put('tx', id, { id, kind: $('fTx').dataset.k, amt: r2($('txAmt').value), cat: $('txCat').value, note: $('txNote').value.trim(), date: $('txDate').value, ts: old ? old.ts : Date.now() }); $('dTx').close(); toast(txEdit ? 'Transaction updated' : 'Transaction added'); };
+$('fTx').onsubmit = e => { e.preventDefault(); const id = txEdit || uid(), old = S.tx[id]; put('tx', id, { id, kind: $('fTx').dataset.k, amt: r2($('txAmt').value), cat: $('txCat').value, note: $('txNote').value.trim(), date: $('txDate').value, src: $('fTx').dataset.k === 'in' ? (txSrc || (old && old.src) || '') : '', ts: old ? old.ts : Date.now() }); $('dTx').close(); toast(txEdit ? 'Transaction updated' : 'Transaction added'); };
 $('fab').onclick = () => openTx();
 
 let gEdit = null;
@@ -722,7 +738,8 @@ function openRem(r, preset) {
 }
 $('fRem').onsubmit = e => { e.preventDefault(); const id = rEdit || uid(); put('rem', id, { id, name: $('rName').value.trim(), amt: +$('rAmt').value || 0, date: $('rDate').value, freq: $('rFreq').value, goal: $('rGoal').value }); $('dRem').close(); toast(rEdit ? 'Reminder updated' : 'Reminder set'); };
 $('incPresets').innerHTML = INC_PRESETS.map(p => `<button type="button" data-f="${p[1]}">${p[0]}</button>`).join('');
-$('incPresets').onclick = e => { const b = e.target.closest('button'); if (b) { $('iName').value = b.textContent; $('iFreq').value = b.dataset.f; $('iAmt').focus(); } };
+$('incPresets').onclick = e => { const b = e.target.closest('button'); if (b) { $('iName').value = b.textContent; $('iFreq').value = b.dataset.f; incLabel(); $('iAmt').focus(); } };
+$('iFreq').onchange = incLabel;
 $('fInc').onsubmit = e => { e.preventDefault(); const id = incEdit || uid(); S.inc = S.inc || {}; S.inc[id] = { id, name: $('iName').value.trim(), amt: r2($('iAmt').value), freq: $('iFreq').value, year: today().slice(0, 4) }; persist(); $('dInc').close(); render(); };
 $('addRem').onclick = () => openRem();
 function doneRem(r) {
