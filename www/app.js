@@ -847,7 +847,7 @@ function render() {
   $('sIn').textContent = money(sum(st, 'in')); $('sOut').textContent = money(out);
   const bc = {}; st.filter(t => t.kind === 'out').forEach(t => bc[t.cat] = (bc[t.cat] || 0) + (+t.amt || 0));
   const bcs = Object.entries(bc).sort((a, b) => b[1] - a[1]);
-  $('cats').innerHTML = bcs.length ? bcs.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div class="bar d"><i style="width:${(v / out * 100).toFixed(1)}%"></i></div><span class="amt">${money(v)}</span></div>`).join('') : '<div class="muted">No spending logged this month.</div>';
+  $('cats').innerHTML = bcs.length ? bcs.map(([c, v]) => `<button class="cat" data-cat="${esc(c)}" aria-label="${esc(c)}: ${esc(money(v))}. Tap to see what you spent"><span>${esc(c)}</span><div class="bar d"><i style="width:${(v / out * 100).toFixed(1)}%"></i></div><span class="amt">${money(v)}</span><span class="chev" aria-hidden="true">›</span></button>`).join('') : '<div class="muted">No spending logged this month.</div>';
   { const days = []; st.forEach(t => { const l = days[days.length - 1]; if (l && l[0] === t.date) l[1].push(t); else days.push([t.date, [t]]); });
     $('txList').innerHTML = st.length ? days.map(([d, ts]) => `<div class="tx-day">${esc(mon(pd(d), { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="tx-group">${ts.map(t => txRow(t, 1)).join('')}</div>`).join('') : '<div class="empty">Tap + to log money you spent or received.</div>'; }
   // plan
@@ -868,6 +868,7 @@ function render() {
   const zl = Object.values(S.tx).filter(t => t.cat === 'Zakat' && t.date.startsWith(y)).sort((a, b) => b.date.localeCompare(a.date));
   $('zLog').innerHTML = zl.length ? zl.map(t => `<div class="item"><div class="row"><span class="grow"><b>${esc(t.note || 'Zakat')}</b><br><span class="muted small">${esc(mon(pd(t.date), { day: 'numeric', month: 'short', year: 'numeric' }))}</span></span><span class="amt">${money(t.amt)}</span></div><div class="acts"><button data-et="${esc(t.id)}">Edit</button><button class="ghost" data-dt="${esc(t.id)}">Delete</button></div></div>`).join('') : '<div class="empty">Nothing recorded yet this year. Tap "Record as paid" after you pay.</div>';
   if (location.hash === '#zakat') zDraw();
+  if (catOpen && $('dCat').open) catSheet(catOpen);
 }
 
 /* ---------- routing ---------- */
@@ -888,6 +889,24 @@ addEventListener('hashchange', route);
 document.querySelectorAll('dialog').forEach(d => { d.querySelectorAll('[data-close]').forEach(b => b.onclick = () => d.close()); d.addEventListener('click', e => { if (e.target === d) d.close(); }); });
 function seg(form, val) { form.querySelectorAll('.seg button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.k === val); b.onclick = () => { seg(form, b.dataset.k); form.dispatchEvent(new Event('segchange')); }; }); form.dataset.k = val; }
 
+// what's inside one spending category for the month shown in Spending
+let catOpen = '';
+function catSheet(c) {
+  catOpen = c;
+  const st = txs().filter(t => t.kind === 'out' && t.cat === c && pmKey(t.date) === month);
+  if (!st.length) { $('dCat').close(); return; }
+  const tot = sum(st, 'out'), all = sum(txs().filter(t => pmKey(t.date) === month), 'out');
+  const line = S.set.bud && S.set.bud.groups.flatMap(g => g.lines).find(l => l.name === c), bud = line ? +line.amt || 0 : 0;
+  const days = []; st.forEach(t => { const l = days[days.length - 1]; if (l && l[0] === t.date) l[1].push(t); else days.push([t.date, [t]]); });
+  $('catTitle').textContent = c;
+  $('catBody').innerHTML = `<p class="muted small" style="margin:-8px 0 12px">${esc(pmLabel(month))}</p>
+    <div class="split" style="margin-top:0"><div class="tile"><span>Spent</span><b>${money(tot)}</b><span class="small muted">${st.length} item${st.length > 1 ? 's' : ''} · ${all ? (tot / all * 100 < 1 ? '<1' : Math.round(tot / all * 100)) : 0}% of spending</span></div>
+    <div class="tile"><span>${bud ? (bud - tot >= 0 ? 'Left in budget' : 'Over budget') : 'Average item'}</span><b class="${bud && bud - tot < 0 ? 'due' : ''}">${bud ? money(Math.abs(bud - tot), 0) : money(tot / st.length)}</b>${bud ? `<span class="small muted">of ${money(bud, 0)}</span>` : ''}</div></div>
+    ${days.map(([d, ts]) => `<div class="tx-day">${esc(mon(pd(d), { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="tx-group">${ts.map(t => txRow(t, 1)).join('')}</div>`).join('')}
+    <p class="muted small" style="margin:12px 0 0">Tap an item to edit or delete it.</p>`;
+  if (!$('dCat').open) $('dCat').showModal();
+}
+$('dCat').addEventListener('close', () => { catOpen = ''; });
 let txEdit = null;
 const fillCats = (k, cur) => $('txCat').innerHTML = CATS[k].map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('');
 let txSrc = '', txBill = '';
@@ -963,6 +982,7 @@ document.body.addEventListener('click', e => {
   if (d.dep) openDep(S.goals[d.dep]);
   if (d.eg) openGoal(S.goals[d.eg]);
   if (d.dg) { const g = S.goals[d.dg]; del('goals', g.id); toast('Plan deleted', () => put('goals', g.id, g)); }
+  if (d.cat) catSheet(d.cat);
   if (d.et) openTx(S.tx[d.et]);
   if (d.dt) { const t = S.tx[d.dt]; del('tx', t.id); toast('Transaction deleted', () => put('tx', t.id, t)); }
   if (d.er) openRem(S.rem[d.er]);
